@@ -1,0 +1,305 @@
+# ExamPilot – Software Requirements Specification
+
+## 1. Introduction
+
+ExamPilot is a Python command-line application designed to help A-Level teachers manage exam questions and student performance.
+
+The system provides a simple way to store and search exam questions, record student results, analyse performance by topic, identify weak topics, generate revision plans, and create practice sets.
+
+The first version will be a local command-line application. It will use local files for data storage and will not require an internet connection or an external database.
+
+## 2. Purpose
+
+The purpose of ExamPilot is to reduce the time teachers spend organising exam questions and analysing student performance.
+
+The system should help teachers identify topics that require additional revision and use this information to create suitable revision plans and practice sets.
+
+The application is intended to support teachers rather than replace teacher judgement. Teachers remain responsible for deciding how the generated revision information should be used.
+
+## 3. Target Users
+
+The primary users of ExamPilot are A-Level and international school teachers.
+
+The users are expected to have basic computer skills but do not need programming knowledge.
+
+## 4. Scope
+
+### 4.1 Included in the First Version
+
+The first version of ExamPilot shall include:
+
+* Exam question management
+* Question searching
+* Student result recording
+* Student performance analysis
+* Weak-topic identification
+* Revision plan generation
+* Practice set generation
+* Local data storage
+* Input validation and error handling
+
+### 4.2 Out of Scope
+
+The first version shall not include:
+
+* A graphical user interface
+* A web application
+* User accounts or authentication
+* An external database
+* Online services
+* Automatic AI marking
+* OCR or image recognition
+* Automatic mark scheme interpretation
+* Automatic communication with students
+
+## 5. Functional Requirements
+
+### FR-01 Add Exam Question
+
+The system shall allow the teacher to add a new exam question.
+
+Each question shall contain:
+
+* Question ID
+* Question text
+* Paper ID
+* Topic
+* Maximum marks
+* Difficulty level
+
+The Question ID shall be unique.
+
+The difficulty level shall be one of:
+
+* Easy
+* Medium
+* Hard
+
+The system shall reject an empty Question ID or Question text.
+
+The system shall reject a duplicate Question ID.
+
+### FR-02 View Question Bank
+
+The system shall allow the teacher to view all questions stored in the question bank.
+
+Questions shall display their Question ID, question text, paper ID, topic, maximum marks, and difficulty level.
+
+If the question bank is empty, the system shall display an appropriate message instead of producing an error.
+
+### FR-03 Search Questions
+
+The system shall allow the teacher to search the question bank by:
+
+* Topic
+* Difficulty
+* Topic and difficulty
+
+Topic searches shall be case-insensitive and should support partial topic names.
+
+If no questions match the search criteria, the system shall display a clear message.
+
+### FR-04 Record Student Result
+
+The system shall allow the teacher to record a student's result for an exam question.
+
+Each result shall contain:
+
+* Student ID
+* Question ID
+* Topic
+* Score achieved
+* Maximum marks
+* Date
+
+The Question ID shall correspond to an existing question in the question bank.
+
+The score shall be a non-negative number and shall not be greater than the maximum marks.
+
+The system shall reject results that refer to a non-existent Question ID.
+
+### FR-05 Analyse Student Performance
+
+The system shall allow the teacher to analyse the performance of:
+
+* One selected student
+* The whole class
+
+For each topic, the system shall calculate:
+
+**Performance Percentage = Total Score / Total Maximum Marks × 100**
+
+The analysis shall display:
+
+* Topic
+* Number of attempts
+* Total score
+* Total maximum marks
+* Performance percentage
+
+Topics shall be displayed from the lowest percentage to the highest percentage.
+
+### FR-06 Identify Weak Topics
+
+A topic shall be classified as a **weak topic** when the student's performance percentage for that topic is below 60%.
+
+The system shall clearly identify weak topics in the performance analysis.
+
+Weak topics shall be ordered from the lowest performance percentage to the highest.
+
+### FR-07 Generate Revision Plan
+
+The system shall allow the teacher to generate a revision plan for a selected student.
+
+The revision plan shall:
+
+* List weak topics
+* Prioritise topics with lower performance percentages
+* Display the student's performance percentage for each weak topic
+* Suggest a difficulty level for practice
+* Suggest relevant questions from the question bank
+
+If the student has no weak topics, the system shall display an appropriate message and suggest further practice.
+
+### FR-08 Generate Practice Set
+
+The system shall provide a separate practice set function.
+
+The teacher shall be able to select:
+
+* Student ID (optional)
+* Topic
+* Difficulty level
+* Number of questions
+
+The system shall select questions from the question bank that match the selected criteria.
+
+The number of questions generated shall not exceed the number requested by the teacher or the number of matching questions available.
+
+The generated practice set shall display the Question ID, question text, topic, maximum marks, and difficulty level.
+
+If no matching questions are available, the system shall display a clear message.
+
+## 6. Data Requirements
+
+### 6.1 Question Data
+
+Each exam question shall contain the following fields:
+
+* `question_id` – a unique identifier for the question
+* `question_text` – the full text of the exam question
+* `paper_id` – the exam paper identifier
+* `topic` – the topic associated with the question
+* `max_marks` – the maximum number of marks available
+* `difficulty` – Easy, Medium, or Hard
+
+The `question_id` shall be unique within the question bank.
+
+### 6.2 Student Result Data
+
+Each student result shall contain:
+
+* `student_id` – the identifier of the student
+* `question_id` – the question attempted by the student
+* `topic` – the topic of the question
+* `score` – the marks achieved by the student
+* `max_marks` – the maximum marks for the question
+* `date` – the date on which the result was recorded
+
+Every `question_id` stored in a student result shall correspond to an existing question in the question bank.
+
+### 6.3 Data Storage
+
+The first version shall store data locally using JSON files.
+
+The application shall use at least:
+
+* `questions.json` for question data
+* `results.json` for student result data
+
+The data shall remain available after the application is closed and restarted.
+
+The system shall create the required data files or folders if they do not already exist.
+
+## 7. Non-functional Requirements
+
+### NFR-01 Usability
+
+The command-line interface shall use a clear numbered menu. Menu options and error messages shall be written in simple and understandable language.
+
+A teacher should be able to complete common tasks without needing programming knowledge.
+
+### NFR-02 Reliability
+
+Invalid user input shall not cause the application to terminate unexpectedly.
+
+The system shall provide a clear error message and allow the user to try again.
+
+### NFR-03 Maintainability
+
+The program shall be organised into clear functions and, where appropriate, separate modules.
+
+Functions should have clear responsibilities and meaningful names.
+
+### NFR-04 Data Persistence
+
+Data entered by the teacher shall remain available after the application is closed and restarted.
+
+### NFR-05 Performance
+
+For a small educational dataset, common operations such as searching questions and analysing student results should complete without noticeable delay.
+
+## 8. Constraints
+
+The following constraints apply to the first version of ExamPilot:
+
+* The application shall be implemented using Python.
+* The application shall run as a command-line application.
+* The application shall use local JSON files for data storage.
+* The application shall not require an internet connection.
+* The application shall not require an external database.
+* The application shall not include a graphical user interface.
+* The application shall not require user accounts or authentication.
+* The application shall use only standard Python libraries unless an additional library is clearly necessary.
+
+## 9. Error Handling
+
+The system shall handle common user input errors without terminating the application.
+
+The system shall:
+
+* Reject empty required fields.
+* Reject duplicate Question IDs.
+* Reject invalid difficulty levels.
+* Reject non-numeric values where numbers are required.
+* Reject scores below zero.
+* Reject scores greater than the maximum marks.
+* Reject results linked to a Question ID that does not exist.
+* Display a clear error message when no search results are found.
+* Display a clear message when no suitable practice questions are available.
+* Handle missing data files by creating them when necessary.
+
+Unexpected errors should be handled safely where possible so that the application does not terminate without an understandable message.
+
+## 10. Evaluation Plan
+
+The application shall be evaluated using functional tests and invalid-input tests.
+
+The following cases shall be tested:
+
+| Test Case                                     | Expected Result                                                        |
+| --------------------------------------------- | ---------------------------------------------------------------------- |
+| Add a valid exam question                     | The question is saved successfully                                     |
+| Add a question with a duplicate ID            | The system rejects the question                                        |
+| Add a question with empty required fields     | The system requests valid input                                        |
+| Search for an existing topic                  | Matching questions are displayed                                       |
+| Search for a topic with no matches            | A clear no-results message is displayed                                |
+| Record a valid student result                 | The result is saved successfully                                       |
+| Enter a score greater than the maximum marks  | The result is rejected                                                 |
+| Analyse a student's results                   | Topic percentages are calculated correctly                             |
+| Enter a result for a non-existent Question ID | The result is rejected                                                 |
+| A topic has a percentage below 60%            | The topic is identified as weak                                        |
+| Generate a practice set                       | The requested number of suitable questions is displayed when available |
+| Restart the application                       | Previously saved data is still available                               |
+
+The evaluation will also consider usability, code organisation, input validation, error handling, and data persistence.
