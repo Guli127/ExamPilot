@@ -1,0 +1,42 @@
+# Test Plan
+
+This plan maps every functional test case in [section 10 of the specification](../specification.md#10-evaluation-plan) to the automated tests that verify it.
+
+## Functional evaluation cases
+
+| Evaluation case | Test(s) | Expected result | Actual result |
+| --- | --- | --- | --- |
+| Add a valid exam question | `QuestionTests.test_add_valid_question`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The question is accepted and saved successfully. | **PASS** — the unit test verifies the normalized question fields; the end-to-end test adds questions and finds them after restarting the application. |
+| Add a question with a duplicate ID | `QuestionTests.test_duplicate_id_rejected`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The duplicate question is rejected. | **PASS** — the unit test expects a `ValueError`; the end-to-end test confirms the duplicate-ID message is shown. |
+| Add a question with empty required fields | `QuestionTests.test_empty_required_fields_rejected`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The user is asked for valid input instead of an incomplete question being accepted. | **PASS** — invalid fields raise validation errors, and the end-to-end test confirms the application prompts again. |
+| Search for an existing topic | `QuestionTests.test_search_existing_topic_partial_and_case_insensitive`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | Matching questions are displayed. | **PASS** — partial, case-insensitive search returns the three Arrays questions; the end-to-end test confirms matching questions are shown in the menu. |
+| Search for a topic with no matches | `QuestionTests.test_search_no_matches`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | A clear no-results message is displayed. | **PASS** — the unit test returns an empty list; the end-to-end test confirms the no-results message is shown. |
+| Record a valid student result | `ResultTests.test_record_valid_result`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The result is accepted and saved successfully. | **PASS** — the unit test verifies the complete normalized result record; the end-to-end test records a result and uses it in the analysis and revision plan. |
+| Enter a score greater than the maximum marks | `ResultTests.test_score_above_max_rejected`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The result is rejected. | **PASS** — the unit test expects a `ValueError`; the end-to-end test confirms the application reports the score limit. |
+| Analyse a student's results | `AnalysisTests.test_percentages_correct_and_sorted_lowest_first`; `AnalysisTests.test_revision_plan`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | Topic percentages are calculated correctly. | **PASS** — the tests verify S001's topic totals and percentages (30%, 50%, and 80%), sorted from lowest to highest; the end-to-end test confirms the analysis is displayed. |
+| Enter a result for a non-existent Question ID | `ResultTests.test_nonexistent_question_rejected`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The result is rejected. | **PASS** — the unit test expects a `ValueError`; the end-to-end test confirms the application reports that Q99 does not exist. |
+| A topic has a percentage below 60% | `AnalysisTests.test_below_60_is_weak`; `AnalysisTests.test_exactly_60_is_not_weak`; `AnalysisTests.test_revision_plan` | The topic is identified as weak. | **PASS** — 30% and 50% topics are marked weak, while the boundary test confirms exactly 60% is not weak. |
+| Generate a practice set | `PracticeSetTests.test_returns_requested_number_when_available`; `PracticeSetTests.test_never_exceeds_available`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The requested number of suitable questions is displayed when available. | **PASS** — the unit test returns the requested two matching questions; when fewer are available, tests confirm the set is capped at the available count and the end-to-end test confirms the shortage message is shown. |
+| Restart the application | `StorageTests.test_data_survives_restart`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | Previously saved data is still available after restart. | **PASS** — reopening the data store preserves questions and results; restarting the application displays the saved questions. |
+
+## Additional evaluation criteria
+
+Section 10 also names broader criteria that are not separate functional test cases.
+
+| Criterion | Test evidence | Actual result |
+| --- | --- | --- |
+| Usability | `EndToEndTests.test_full_session_with_invalid_input_and_restart`; `EndToEndTests.test_empty_bank_messages` | **PARTIALLY VERIFIED** — menu flows, prompts, and empty-state messages are exercised. Overall ease of use still requires human evaluation. |
+| Code organisation | No automated test directly evaluates code organisation. | **NOT AUTOMATED** — assess through code review. |
+| Input validation | Question, result, and practice-set validation tests; end-to-end invalid-input coverage. | **PASS** — covered invalid values are rejected or re-prompted as expected. |
+| Error handling | `StorageTests.test_corrupt_file_is_set_aside`; `StorageTests.test_incomplete_records_ignored`; `EndToEndTests.test_empty_bank_messages`; `EndToEndTests.test_input_ending_early_exits_cleanly` | **PASS** — covered damaged or incomplete files, empty data, and early input termination are handled without an uncaught traceback. |
+| Data persistence | `StorageTests.test_data_survives_restart`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | **PASS** — saved data remains available after reopening the store or restarting the application. |
+
+## Verification record
+
+Run with `python -m unittest discover tests -v`.
+
+| Date | Python | Result |
+| --- | --- | --- |
+| 2026-10-22 | 3.13.5 | **PASS** — 31 tests ran successfully. |
+
+As B/C/D feature pull requests arrive, add rows for their new features to the functional evaluation cases table, including the relevant tests and their expected and actual results. No additional B/C/D feature scope is identified in the current evaluation plan or test suite, so this document does not invent feature rows in advance.
