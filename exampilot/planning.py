@@ -4,10 +4,11 @@ Suggested difficulty uses the student's percentage on that topic:
 below 40% is Easy (priority HIGH), from 40% up to but not including 60%
 is Medium, and 60% or above is Hard. A topic at 60% or above is not weak.
 
-Question order recommends work the student has not attempted yet. Among
-those new questions, the suggested difficulty comes first. If none remain
-at that level, step up (Easy, then Medium, then Hard) before dropping to
-an easier new question. Already-attempted questions come last.
+Question order has four bands. New questions at the suggested difficulty
+come first, then new questions one level harder. Already-attempted
+questions at the suggested difficulty come next, so a student can redo
+that level before seeing anything harder. Everything else is last.
+A student on Easy is therefore not offered a new Hard question first.
 """
 
 import random
@@ -32,30 +33,32 @@ def priority(percent):
     return "HIGH" if percent < 40 else "MEDIUM"
 
 
-def difficulty_order(preferred):
-    """Suggested level, then harder levels, then easier ones.
+def rank_for_student(questions, attempted, preferred_difficulty):
+    """Four bands: new at the suggested level, new one level up, redo that level, then the rest.
 
-    Easy becomes Easy, Medium, Hard.
-    Medium becomes Medium, Hard, Easy.
-    Hard becomes Hard, Medium, Easy.
+    Inside the first three bands, questions are ordered by ID. In the last
+    band, questions closer to the suggested level come first, and a new
+    question comes before an attempted one at the same distance.
     """
     levels = list(DIFFICULTIES)
-    if preferred not in levels:
-        return levels
-    start = levels.index(preferred)
-    return levels[start:] + levels[:start][::-1]
+    preferred_index = levels.index(preferred_difficulty) if preferred_difficulty in levels else 0
 
+    def sort_key(question):
+        done = question["question_id"].lower() in attempted
+        level_index = levels.index(question["difficulty"]) if question["difficulty"] in levels else len(levels)
+        if not done and level_index == preferred_index:
+            band = 0
+        elif not done and level_index == preferred_index + 1:
+            band = 1
+        elif done and level_index == preferred_index:
+            band = 2
+        else:
+            band = 3
+        distance = abs(level_index - preferred_index) if band == 3 else 0
+        tried_later = done if band == 3 else False
+        return (band, distance, tried_later, question["question_id"].lower())
 
-def rank_for_student(questions, attempted, preferred_difficulty):
-    """New questions first, at the suggested difficulty, then step up.
-
-    Already-attempted questions stay in the list, but only after every new
-    question on the topic.
-    """
-    order = {level: index for index, level in enumerate(difficulty_order(preferred_difficulty))}
-    return sorted(questions, key=lambda q: (q["question_id"].lower() in attempted,
-                                            order.get(q["difficulty"], len(order)),
-                                            q["question_id"].lower()))
+    return sorted(questions, key=sort_key)
 
 
 def build_revision_plan(questions, results, student_id, per_topic=QUESTIONS_PER_WEAK_TOPIC):
@@ -118,9 +121,9 @@ def format_revision_plan(plan, today):
 def build_practice_set(questions, topic, difficulty, count, results=(), student_id=None, rng=None):
     """Pick up to `count` questions matching the topic and difficulty (None = any difficulty).
 
-    When the student already has results on the topic, new questions come first,
-    using the same difficulty order as the revision plan. If the teacher chose
-    a difficulty, only questions of that level are used.
+    When the student already has results on the topic, questions use the same
+    four bands as the revision plan. If the teacher chose a difficulty, only
+    questions of that level are used.
     """
     if isinstance(count, bool) or not isinstance(count, int) or count < 1:
         raise ValueError("Number of questions must be a whole number of at least 1.")

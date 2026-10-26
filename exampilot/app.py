@@ -188,6 +188,22 @@ def print_class_summary(summary):
               f"{row['weak_students']}/{row['students']}")
 
 
+def class_status_message(summary):
+    """One sentence for the pooled percentage.
+
+    A class average at or above 60% is not described as having no weak topics
+    while some students are still below 60% on their own latest attempts.
+    """
+    weak = analysis.weak_topics(summary)
+    if weak:
+        return (f"Weak topics (below {analysis.WEAK_THRESHOLD:.0f}%), weakest first: "
+                + ", ".join(f"{row['topic']} ({row['percent']:.1f}%)" for row in weak))
+    if any(row.get("weak_students") for row in summary):
+        return (f"The class average is at or above {analysis.WEAK_THRESHOLD:.0f}% on every topic. "
+                "Some students are still below 60% on their own attempts.")
+    return f"No weak topics - every topic is at or above {analysis.WEAK_THRESHOLD:.0f}%."
+
+
 def analyse_performance(store):
     print_header("Analyse performance")
     if not store.results:
@@ -214,13 +230,8 @@ def analyse_performance(store):
         summary = analysis.topic_summary(selected)
         print_summary(summary)
 
-    weak = analysis.weak_topics(summary)
     print()
-    if weak:
-        print(f"Weak topics (below {analysis.WEAK_THRESHOLD:.0f}%), weakest first: "
-              + ", ".join(f"{row['topic']} ({row['percent']:.1f}%)" for row in weak))
-    else:
-        print(f"No weak topics - every topic is at or above {analysis.WEAK_THRESHOLD:.0f}%.")
+    print(class_status_message(summary))
     if mode == "Whole class":
         counted = [row for row in summary if row["weak_students"]]
         if counted:
