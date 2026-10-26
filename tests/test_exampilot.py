@@ -3,6 +3,7 @@
 Run from the project folder:  python -m unittest discover tests -v
 """
 
+import io
 import json
 import os
 import random
@@ -10,12 +11,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from datetime import date
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
 from exampilot import analysis, planning  # noqa: E402
+from exampilot.app import class_status_message, print_class_summary  # noqa: E402
 from exampilot.questions import create_question, search_questions  # noqa: E402
 from exampilot.results import create_result  # noqa: E402
 from exampilot.storage import DataStore  # noqa: E402
@@ -150,7 +153,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual([item["topic"] for item in plan["weak"]], ["Arrays", "Data Representation"])
         arrays = plan["weak"][0]
         self.assertEqual((arrays["priority"], arrays["difficulty"]), ("HIGH", "Easy"))
-        self.assertEqual(arrays["questions"][0]["question_id"], "Q1")  # Easy first
+        # Easy and Medium are already done, so redo Easy before the new Hard question.
+        self.assertEqual([q["question_id"] for q in arrays["questions"]], ["Q1", "Q2", "Q3"])
         self.assertEqual(plan["strong"], ["Networks"])
         text = "\n".join(planning.format_revision_plan(plan, date(2026, 10, 2)))
         self.assertIn("30.0%", text)
@@ -163,6 +167,97 @@ class AnalysisTests(unittest.TestCase):
 
     def test_revision_plan_unknown_student(self):
         self.assertIsNone(planning.build_revision_plan(self.bank, self.results, "NOBODY"))
+
+    def test_new_question_at_suggested_level_comes_first(self):
+        bank = sample_questions()
+        bank.append(create_question(bank, "Q6", "State what an array index starts at.",
+                                    "4CP0/01 June 2025", "Arrays", 2, "Easy"))
+        results = [
+            create_result(bank, "S001", "Q1", 1),  # attempted Easy
+            create_result(bank, "S001", "Q2", 1),  # attempted Medium; Arrays 2/10 = 20%
+        ]
+        plan = planning.build_revision_plan(bank, results, "S001")
+        ids = [q["question_id"] for q in plan["weak"][0]["questions"]]
+        self.assertEqual(plan["weak"][0]["difficulty"], "Easy")
+        self.assertEqual(ids, ["Q6", "Q1", "Q2"])
+
+    def test_class_counts_students_below_60_on_each_topic(self):
+        rows = {row["topic"]: row for row in analysis.class_topic_summary(self.results)}
+        # S001 is 30% on Arrays; S002 is 4/4. Pooled 7/14 is still below 60%.
+        self.assertEqual((rows["Arrays"]["students"], rows["Arrays"]["weak_students"]), (2, 1))
+        self.assertTrue(rows["Arrays"]["weak"])
+        self.assertEqual(rows["Data Representation"]["weak_students"], 1)
+        self.assertEqual((rows["Networks"]["students"], rows["Networks"]["weak_students"]), (1, 0))
+
+    def test_exactly_60_for_one_student_is_not_a_weak_student(self):
+        results = [
+            {"student_id": "S001", "topic": "Arrays", "score": 3, "max_marks": 5},
+            {"student_id": "S002", "topic": "Arrays", "score": 1, "max_marks": 4},
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertEqual((row["students"], row["weak_students"]), (2, 1))
+
+    def test_pooled_percentage_can_hide_a_weak_student(self):
+        results = [
+            {"student_id": "S001", "topic": "Networks", "score": 1, "max_marks": 2},
+            {"student_id": "S002", "topic": "Networks", "score": 9, "max_marks": 10},
+            {"student_id": "S003", "topic": "Networks", "score": 9, "max_marks": 10},
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertGreaterEqual(row["percent"], analysis.WEAK_THRESHOLD)
+        self.assertFalse(row["weak"])
+        self.assertEqual((row["students"], row["weak_students"]), (3, 1))
+
+    def test_latest_attempt_is_the_current_score(self):
+        older = create_result(self.bank, "S001", "Q1", 1, today=date(2026, 10, 1))
+        newer = create_result(self.bank, "S001", "Q1", 4, today=date(2026, 10, 2))
+        recorded = [older, newer]
+        summary = analysis.topic_summary(recorded)
+        self.assertEqual((summary[0]["score"], summary[0]["max_marks"], summary[0]["attempts"]), (4, 4, 1))
+        self.assertFalse(summary[0]["weak"])
+        self.assertEqual(len(recorded), 2)
+
+    def test_same_date_keeps_the_later_row(self):
+        first = create_result(self.bank, "S001", "Q1", 1, today=date(2026, 10, 1))
+        second = create_result(self.bank, "S001", "Q1", 4, today=date(2026, 10, 1))
+        self.assertEqual(analysis.topic_summary([first, second])[0]["score"], 4)
+        self.assertEqual(analysis.topic_summary([second, first])[0]["score"], 1)
+
+    def test_class_count_uses_the_latest_attempt(self):
+        results = [
+            create_result(self.bank, "S001", "Q4", 1, today=date(2026, 10, 1)),
+            create_result(self.bank, "S001", "Q4", 5, today=date(2026, 10, 2)),
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertEqual((row["score"], row["weak_students"]), (5, 0))
+
+    def test_class_summary_with_no_results(self):
+        self.assertEqual(analysis.class_topic_summary([]), [])
+
+    def test_class_average_message_does_not_hide_weak_students(self):
+        hidden = analysis.class_topic_summary([
+            {"student_id": "S001", "topic": "Networks", "score": 1, "max_marks": 2},
+            {"student_id": "S002", "topic": "Networks", "score": 9, "max_marks": 10},
+            {"student_id": "S003", "topic": "Networks", "score": 9, "max_marks": 10},
+        ])
+        text = class_status_message(hidden)
+        self.assertIn("class average is at or above 60%", text)
+        self.assertNotIn("No weak topics", text)
+
+        clear = analysis.class_topic_summary([
+            create_result(self.bank, "S001", "Q4", 5),
+        ])
+        self.assertIn("No weak topics", class_status_message(clear))
+
+    def test_class_table_shows_how_many_students_are_weak(self):
+        summary = analysis.class_topic_summary(self.results)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            print_class_summary(summary)
+        text = output.getvalue()
+        self.assertIn("Weak students", text)
+        self.assertIn("1/2", text)  # Arrays: S001 is weak, S002 is not
+        self.assertIn("0/1", text)  # Networks: S001 is at 80%
 
 
 class PracticeSetTests(unittest.TestCase):
@@ -181,12 +276,21 @@ class PracticeSetTests(unittest.TestCase):
     def test_no_matches(self):
         self.assertEqual(planning.build_practice_set(self.bank, "Networks", "Hard", 3), [])
 
+    def test_practice_set_steps_up_after_suggested_level_is_used(self):
+        bank = sample_questions()
+        bank.append(create_question(bank, "Q6", "State what an array index starts at.",
+                                    "4CP0/01 June 2025", "Arrays", 2, "Easy"))
+        results = [
+            create_result(bank, "S001", "Q1", 1),
+            create_result(bank, "S001", "Q2", 1),  # Arrays 2/10 = 20% -> Easy
+        ]
+        chosen = planning.build_practice_set(bank, "Arrays", None, 2, results, "S001")
+        self.assertEqual([q["question_id"] for q in chosen], ["Q6", "Q1"])
+
     def test_unattempted_questions_first_for_student(self):
         results = [create_result(self.bank, "S001", "Q1", 1), create_result(self.bank, "S001", "Q2", 1)]
-        for seed in range(10):
-            chosen = planning.build_practice_set(self.bank, "Arrays", None, 1, results, "s001",
-                                                 rng=random.Random(seed))
-            self.assertEqual(chosen[0]["question_id"], "Q3")
+        chosen = planning.build_practice_set(self.bank, "Arrays", None, 1, results, "s001")
+        self.assertEqual(chosen[0]["question_id"], "Q1")
 
     def test_invalid_count_rejected(self):
         with self.assertRaises(ValueError):
