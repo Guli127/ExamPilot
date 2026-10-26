@@ -1,4 +1,17 @@
-"""Performance analysis and weak-topic identification (FR-05, FR-06)."""
+"""Performance analysis and weak-topic identification (FR-05, FR-06).
+
+A topic is weak when its percentage is strictly below 60% (WEAK_THRESHOLD).
+60% exactly is on target, so it is not weak. The same line is used for one
+student and for each student inside the class count.
+
+Percentage = total score / total maximum marks x 100.
+
+For one student, add up that student's attempts on the topic. For the whole
+class, class_topic_summary still reports the pooled percentage, and also
+counts how many students are individually below 60% on that topic. A healthy
+class average can hide one student who is struggling, so the count is not
+taken from the pooled percentage.
+"""
 
 WEAK_THRESHOLD = 60.0  # a topic below this percentage is a weak topic
 
@@ -30,6 +43,38 @@ def topic_summary(results):
 def weak_topics(summary):
     """Weak topics only, keeping the lowest-first order."""
     return [row for row in summary if row["weak"]]
+
+
+def class_topic_summary(results):
+    """Whole-class rows, lowest pooled percentage first.
+
+    Each row has the pooled totals from topic_summary, plus:
+    students — how many students attempted the topic
+    weak_students — how many of those students are below 60% on it
+
+    A student who never attempted the topic is not counted. Repeated attempts
+    by the same student are combined before the 60% check, then the student
+    is counted once.
+    """
+    pooled = topic_summary(results)
+    per_student = {}
+    for record in results:
+        key = (record["student_id"], record["topic"])
+        row = per_student.setdefault(key, {"score": 0, "max_marks": 0})
+        row["score"] += record["score"]
+        row["max_marks"] += record["max_marks"]
+
+    students = {}
+    weak_students = {}
+    for (student_id, topic), row in per_student.items():
+        students.setdefault(topic, set()).add(student_id)
+        if percentage(row["score"], row["max_marks"]) < WEAK_THRESHOLD:
+            weak_students.setdefault(topic, set()).add(student_id)
+
+    for row in pooled:
+        row["students"] = len(students.get(row["topic"], ()))
+        row["weak_students"] = len(weak_students.get(row["topic"], ()))
+    return pooled
 
 
 def overall(summary):

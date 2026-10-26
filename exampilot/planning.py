@@ -1,16 +1,26 @@
-"""Revision plans and practice sets (FR-07, FR-08)."""
+"""Revision plans and practice sets (FR-07, FR-08).
+
+Suggested difficulty uses the student's percentage on that topic:
+below 40% is Easy (priority HIGH), from 40% up to but not including 60%
+is Medium, and 60% or above is Hard. A topic at 60% or above is not weak.
+
+Question order recommends work the student has not attempted yet. Among
+those new questions, the suggested difficulty comes first. If none remain
+at that level, step up (Easy, then Medium, then Hard) before dropping to
+an easier new question. Already-attempted questions come last.
+"""
 
 import random
 
 from .analysis import WEAK_THRESHOLD, topic_summary, weak_topics
-from .questions import format_question, search_questions
+from .questions import DIFFICULTIES, format_question, search_questions
 from .results import attempted_question_ids, results_for_student
 
 QUESTIONS_PER_WEAK_TOPIC = 3
 
 
 def suggested_difficulty(percent):
-    """Build confidence first on very weak topics, then step up."""
+    """Easy below 40%, Medium below 60%, Hard once the topic is on target."""
     if percent < 40:
         return "Easy"
     if percent < WEAK_THRESHOLD:
@@ -22,10 +32,29 @@ def priority(percent):
     return "HIGH" if percent < 40 else "MEDIUM"
 
 
+def difficulty_order(preferred):
+    """Suggested level, then harder levels, then easier ones.
+
+    Easy becomes Easy, Medium, Hard.
+    Medium becomes Medium, Hard, Easy.
+    Hard becomes Hard, Medium, Easy.
+    """
+    levels = list(DIFFICULTIES)
+    if preferred not in levels:
+        return levels
+    start = levels.index(preferred)
+    return levels[start:] + levels[:start][::-1]
+
+
 def rank_for_student(questions, attempted, preferred_difficulty):
-    """Preferred difficulty first, then questions the student has not tried yet."""
-    return sorted(questions, key=lambda q: (q["difficulty"] != preferred_difficulty,
-                                            q["question_id"].lower() in attempted,
+    """New questions first, at the suggested difficulty, then step up.
+
+    Already-attempted questions stay in the list, but only after every new
+    question on the topic.
+    """
+    order = {level: index for index, level in enumerate(difficulty_order(preferred_difficulty))}
+    return sorted(questions, key=lambda q: (q["question_id"].lower() in attempted,
+                                            order.get(q["difficulty"], len(order)),
                                             q["question_id"].lower()))
 
 
@@ -89,16 +118,29 @@ def format_revision_plan(plan, today):
 def build_practice_set(questions, topic, difficulty, count, results=(), student_id=None, rng=None):
     """Pick up to `count` questions matching the topic and difficulty (None = any difficulty).
 
-    When a student is given, questions they have not attempted are chosen first.
+    When the student already has results on the topic, new questions come first,
+    using the same difficulty order as the revision plan. If the teacher chose
+    a difficulty, only questions of that level are used.
     """
     if isinstance(count, bool) or not isinstance(count, int) or count < 1:
         raise ValueError("Number of questions must be a whole number of at least 1.")
 
     matches = search_questions(questions, topic=topic, difficulty=difficulty, exact_topic=True)
-    (rng or random.Random()).shuffle(matches)
+    on_topic = []
     if student_id:
+        on_topic = [r for r in results_for_student(results, student_id)
+                    if r["topic"].lower() == topic.strip().lower()]
+    if on_topic:
+        # Use the teacher's chosen difficulty when they set one. Otherwise
+        # follow the same level the revision plan would suggest.
+        level = difficulty or suggested_difficulty(topic_summary(on_topic)[0]["percent"])
         attempted = attempted_question_ids(results, student_id)
-        matches.sort(key=lambda q: q["question_id"].lower() in attempted)  # stable sort keeps the shuffle
+        matches = rank_for_student(matches, attempted, level)
+    else:
+        (rng or random.Random()).shuffle(matches)
+        if student_id:
+            attempted = attempted_question_ids(results, student_id)
+            matches.sort(key=lambda q: q["question_id"].lower() in attempted)
     return matches[:count]
 
 

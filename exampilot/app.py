@@ -176,6 +176,18 @@ def print_summary(summary):
               f"{fmt(row['max_marks']):>7}{row['percent']:>9.1f}%  {status}")
 
 
+def print_class_summary(summary):
+    """Class table. Status uses the pooled percentage. The last column counts students."""
+    fmt = analysis.format_number
+    print(f"{'Topic':<24}{'Attempts':>9}{'Score':>8}{'Max':>7}{'Percent':>10}  Status  Weak students")
+    print("-" * 84)
+    for row in summary:
+        status = "WEAK" if row["weak"] else "OK"
+        print(f"{row['topic'][:23]:<24}{row['attempts']:>9}{fmt(row['score']):>8}"
+              f"{fmt(row['max_marks']):>7}{row['percent']:>9.1f}%  {status:<6}  "
+              f"{row['weak_students']}/{row['students']}")
+
+
 def analyse_performance(store):
     print_header("Analyse performance")
     if not store.results:
@@ -195,8 +207,12 @@ def analyse_performance(store):
         print(f"\nWhole-class performance, {len(student_ids(selected))} student(s) "
               "(combined marks, lowest percentage first):\n")
 
-    summary = analysis.topic_summary(selected)
-    print_summary(summary)
+    if mode == "Whole class":
+        summary = analysis.class_topic_summary(selected)
+        print_class_summary(summary)
+    else:
+        summary = analysis.topic_summary(selected)
+        print_summary(summary)
 
     weak = analysis.weak_topics(summary)
     print()
@@ -205,6 +221,14 @@ def analyse_performance(store):
               + ", ".join(f"{row['topic']} ({row['percent']:.1f}%)" for row in weak))
     else:
         print(f"No weak topics - every topic is at or above {analysis.WEAK_THRESHOLD:.0f}%.")
+    if mode == "Whole class":
+        counted = [row for row in summary if row["weak_students"]]
+        if counted:
+            print("Students below 60% on their own attempts: "
+                  + ", ".join(f"{row['topic']} {row['weak_students']} of {row['students']}"
+                              for row in counted))
+        else:
+            print("No student is below 60% on any topic.")
     score, max_marks, percent = analysis.overall(summary)
     print(f"Overall: {analysis.format_number(score)}/{analysis.format_number(max_marks)} = {percent:.1f}%")
 
