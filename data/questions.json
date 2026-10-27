@@ -1,0 +1,28 @@
+[
+  {"question_id":"4CP0_01_Jun23_Q1a","question_text":"Give two reasons for connecting computers in a network (other than remote maintenance).","paper_id":"4CP0/01 June 2023","topic":"Communication and the internet","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun23_Q1bi","question_text":"Explain one reason encryption is used for data.","paper_id":"4CP0/01 June 2023","topic":"Communication and the internet","max_marks":1,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun23_Q2a","question_text":"Write the hexadecimal equivalents of denary 8 and 12.","paper_id":"4CP0/01 June 2023","topic":"Data","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun23_Q2ci","question_text":"Convert the unsigned denary value 60 into 8-bit binary.","paper_id":"4CP0/01 June 2023","topic":"Data","max_marks":1,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun23_Q3f","question_text":"Match each software task to the correct translator (compiler, interpreter, assembler).","paper_id":"4CP0/01 June 2023","topic":"Programming","max_marks":4,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun23_Q4b","question_text":"Complete a table giving the bit length of IPv4 and IPv6 addresses.","paper_id":"4CP0/01 June 2023","topic":"Communication and the internet","max_marks":2,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun23_Q5dii","question_text":"Build a logic statement for an alarm that sounds when motion and pressure are detected but no cancel code is entered.","paper_id":"4CP0/01 June 2023","topic":"Problem solving","max_marks":3,"difficulty":"Hard"},
+  {"question_id":"4CP0_01_Jun23_Q6d","question_text":"Discuss the benefits and drawbacks of cloud storage.","paper_id":"4CP0/01 June 2023","topic":"The bigger picture","max_marks":6,"difficulty":"Hard"},
+
+  {"question_id":"4CP0_01_Jun24_Q1a","question_text":"Give two differences between a WAN and a LAN.","paper_id":"4CP0/01 June 2024","topic":"Communication and the internet","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun24_Q2ai","question_text":"State the purpose of application software.","paper_id":"4CP0/01 June 2024","topic":"Computers","max_marks":1,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun24_Q2aii","question_text":"State three functions of an operating system besides the user interface.","paper_id":"4CP0/01 June 2024","topic":"Computers","max_marks":3,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun24_Q3ai","question_text":"State how many colours an 8-bit colour depth can represent.","paper_id":"4CP0/01 June 2024","topic":"Data","max_marks":1,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun24_Q3aii","question_text":"Construct an expression for the file size in MiB of a 1920x1080 16-bit image.","paper_id":"4CP0/01 June 2024","topic":"Data","max_marks":3,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun24_Q3biii","question_text":"Explain the error when two's complement values are added and overflow occurs.","paper_id":"4CP0/01 June 2024","topic":"Data","max_marks":2,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun24_Q5e","question_text":"Write a logic statement using AND/OR/NOT for coders and designers team membership.","paper_id":"4CP0/01 June 2024","topic":"Problem solving","max_marks":3,"difficulty":"Hard"},
+  {"question_id":"4CP0_01_Jun24_Q6d","question_text":"Draw a flowchart for FizzBuzz divisible-by-3-and-5 classification.","paper_id":"4CP0/01 June 2024","topic":"Programming","max_marks":6,"difficulty":"Hard"},
+
+  {"question_id":"4CP0_01_Jun25_Q1a","question_text":"Match networking terms (DNS, PAN, WAN, WWW) to their descriptions.","paper_id":"4CP0/01 June 2025","topic":"Communication and the internet","max_marks":4,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun25_Q1b","question_text":"Name the two lower TCP/IP layers not including application and network layers.","paper_id":"4CP0/01 June 2025","topic":"Communication and the internet","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun25_Q2bii","question_text":"Describe what cloud storage means.","paper_id":"4CP0/01 June 2025","topic":"Computers","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun25_Q3ai","question_text":"Convert the binary pattern 1011 1001 to hexadecimal.","paper_id":"4CP0/01 June 2025","topic":"Data","max_marks":2,"difficulty":"Easy"},
+  {"question_id":"4CP0_01_Jun25_Q3bii","question_text":"Construct an expression for how many 16x16 2-bit images fit in 1 KB.","paper_id":"4CP0/01 June 2025","topic":"Data","max_marks":4,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun25_Q4cii","question_text":"Explain why start-up instructions are stored in ROM rather than RAM.","paper_id":"4CP0/01 June 2025","topic":"Computers","max_marks":2,"difficulty":"Medium"},
+  {"question_id":"4CP0_01_Jun25_Q5c","question_text":"Discuss benefits and risks of wearable health technology.","paper_id":"4CP0/01 June 2025","topic":"The bigger picture","max_marks":6,"difficulty":"Hard"},
+  {"question_id":"4CP0_01_Jun25_Q6a","question_text":"Draw a flowchart that classifies input as positive, negative or zero and stops at zero.","paper_id":"4CP0/01 June 2025","topic":"Problem solving","max_marks":6,"difficulty":"Hard"}
+]
