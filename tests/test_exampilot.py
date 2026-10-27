@@ -17,7 +17,7 @@ sys.path.insert(0, PROJECT_DIR)
 
 from exampilot import analysis, planning  # noqa: E402
 from exampilot.questions import create_question, search_questions  # noqa: E402
-from exampilot.results import create_result  # noqa: E402
+from exampilot.results import create_result, import_results_csv  # noqa: E402
 from exampilot.storage import DataStore  # noqa: E402
 
 
@@ -111,6 +111,33 @@ class ResultTests(unittest.TestCase):
     def test_nonexistent_question_rejected(self):
         with self.assertRaisesRegex(ValueError, "No question with ID"):
             create_result(self.bank, "S001", "Q99", 1)
+
+    def test_custom_date_is_strictly_validated_and_normalised(self):
+        result = create_result(self.bank, "S001", "Q1", 1, record_date="2026-10-08")
+        self.assertEqual(result["date"], "2026-10-08")
+        with self.assertRaisesRegex(ValueError, "YYYY-MM-DD"):
+            create_result(self.bank, "S001", "Q1", 1, record_date="08/10/2026")
+        with self.assertRaisesRegex(ValueError, "valid calendar date"):
+            create_result(self.bank, "S001", "Q1", 1, record_date="2026-02-30")
+
+    def test_csv_import_skips_invalid_rows_and_defaults_date(self):
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                         delete=False, suffix=".csv") as csv_file:
+            csv_file.write("student_id,question_id,score,date\n")
+            csv_file.write("S001,Q1,2,2026-10-08\n")
+            csv_file.write("S002,Q99,1,2026-10-08\n")
+            csv_file.write("S003,Q1,-1,2026-10-08\n")
+            csv_file.write("S004,Q1,1,\n")
+            path = csv_file.name
+        try:
+            results = []
+            count, warnings = import_results_csv(self.bank, results, path)
+            self.assertEqual(count, 2)
+            self.assertEqual(len(warnings), 2)
+            self.assertEqual(results[0]["date"], "2026-10-08")
+            self.assertRegex(results[1]["date"], r"^\d{4}-\d{2}-\d{2}$")
+        finally:
+            os.unlink(path)
 
 
 class AnalysisTests(unittest.TestCase):
@@ -235,6 +262,17 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(store.questions), 1)
         self.assertTrue(store.warnings)
 
+    def test_invalid_result_dates_are_ignored(self):
+        os.makedirs(self.data_dir)
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([{"student_id": "S1", "question_id": "Q1", "topic": "T",
+                        "score": 1, "max_marks": 2, "date": "01/10/2026"}], f)
+        store = DataStore(self.data_dir)
+        self.assertEqual(store.results, [])
+        self.assertTrue(store.warnings)
+
 
 class EndToEndTests(unittest.TestCase):
     """Drive the real menu with typed input, including invalid input."""
@@ -254,8 +292,8 @@ class EndToEndTests(unittest.TestCase):
             "1", "q1", "Q2", "Write a linear search.", "4CP0/01 June 2023", "arrays", "6", "2", "",  # duplicate ID
             "3", "1", "Networking", "",                              # search with no results
             "3", "1", "arr", "",                                     # search with results
-            "4", "s001", "Q99", "Q1", "9", "1", "",                  # unknown question, score too high
-            "4", "S001", "Q2", "2", "",
+            "4", "s001", "Q99", "Q1", "9", "1", "", "",                    # unknown question, score too high
+            "4", "S001", "Q2", "2", "", "",
             "5", "1", "S001", "",
             "7", "S001", "1", "4", "5", "n", "",                     # practice set, ask for 5
             "6", "S001", "n", "",

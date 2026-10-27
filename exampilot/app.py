@@ -6,7 +6,8 @@ from . import analysis, planning
 from .inputs import confirm, get_choice, get_int, get_optional_text, get_text
 from .questions import (DIFFICULTIES, create_question, find_question, format_question,
                         known_topics, normalise_topic, search_questions, sort_questions)
-from .results import attempted_question_ids, create_result, results_for_student, student_ids
+from .results import (attempted_question_ids, create_result, import_results_csv,
+                      results_for_student, student_ids)
 from .storage import DataStore, StorageError
 
 MAX_MARKS_LIMIT = 100
@@ -151,15 +152,36 @@ def record_result(store):
     print(f"  Topic: {question['topic']} | Maximum marks: {question['max_marks']}")
     score = get_int(f"Score achieved (0-{question['max_marks']}): ", 0, question["max_marks"])
 
-    try:
-        result = create_result(store.questions, student_id, question["question_id"], score)
-    except ValueError as e:
-        print(f"Error: {e}")
-        return
+    while True:
+        record_date = get_optional_text("Date (YYYY-MM-DD, press Enter for today): ")
+        try:
+            result = create_result(store.questions, student_id, question["question_id"], score,
+                                   record_date=record_date or None)
+            break
+        except ValueError as e:
+            print(f"  Invalid date: {e}")
     if add_and_save(store.results, result, store.save_results):
         percent = analysis.percentage(result["score"], result["max_marks"])
         print(f"\nSaved: {student_id} scored {result['score']}/{result['max_marks']} "
               f"({percent:.1f}%) on {result['question_id']} ({result['topic']}).")
+
+
+def import_results(store):
+    print_header("Import results from CSV")
+    path = get_text("CSV file path: ")
+    count, warnings = import_results_csv(store.questions, store.results, path)
+    for warning in warnings:
+        print(warning)
+    if not count:
+        print("No results were imported.")
+        return
+    try:
+        store.save_results()
+    except StorageError as e:
+        del store.results[-count:]
+        print(f"Error: {e} Nothing was imported.")
+        return
+    print(f"Imported {count} result(s).")
 
 
 # ---------------------------------------------------------------------------
@@ -277,6 +299,7 @@ MENU = """
  5. Analyse performance
  6. Generate a revision plan
  7. Generate a practice set
+ 8. Import results from CSV
  0. Exit
 ==================================================="""
 
@@ -288,6 +311,7 @@ ACTIONS = {
     "5": analyse_performance,
     "6": generate_revision_plan,
     "7": generate_practice_set,
+    "8": import_results,
 }
 
 
@@ -302,13 +326,13 @@ def main():
 
     while True:
         print(MENU)
-        choice = input("Choose an option (0-7): ").strip()
+        choice = input("Choose an option (0-8): ").strip()
         if choice == "0":
             print("Goodbye!")
             return 0
         action = ACTIONS.get(choice)
         if action is None:
-            print("Invalid choice. Please enter a number from 0 to 7.")
+            print("Invalid choice. Please enter a number from 0 to 8.")
             continue
         try:
             action(store)

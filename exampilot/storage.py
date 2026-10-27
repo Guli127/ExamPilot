@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from datetime import date
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DATA_DIR = os.path.join(PROJECT_DIR, "data")
@@ -39,6 +40,15 @@ def is_valid_record(record, required_fields):
             value = record[field]
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return False
+    if "date" in record:
+        value = record["date"]
+        if (type(value) is not str or
+                not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):
+            return False
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
     return True
 
 
