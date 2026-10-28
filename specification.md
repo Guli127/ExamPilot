@@ -1,8 +1,15 @@
 # ExamPilot – Software Requirements Specification
 
+| Version | Date | Changes |
+|---|---|---|
+| 1.0 | 2026-10-02 | First version |
+| 1.1 | 2026-10-28 | Latest-attempt scoring, class weak-student count, revised question ranking, IGCSE 4CP0 demo question bank |
+
 ## 1. Introduction
 
-ExamPilot is a Python command-line application designed to help A-Level teachers manage exam questions and student performance.
+ExamPilot is a Python command-line application designed to help A-Level and IGCSE Computer Science teachers manage exam questions and student performance.
+
+The demo question bank uses Pearson Edexcel International GCSE Computer Science (4CP0) Paper 1, June 2023-2025.
 
 The system provides a simple way to store and search exam questions, record student results, analyse performance by topic, identify weak topics, generate revision plans, and create practice sets.
 
@@ -18,7 +25,7 @@ The application is intended to support teachers rather than replace teacher judg
 
 ## 3. Target Users
 
-The primary users of ExamPilot are A-Level and international school teachers.
+The primary users of ExamPilot are A-Level and IGCSE Computer Science teachers. The demo question bank uses Pearson Edexcel International GCSE Computer Science (4CP0) Paper 1, June 2023-2025.
 
 The users are expected to have basic computer skills but do not need programming knowledge.
 
@@ -35,6 +42,7 @@ The first version of ExamPilot shall include:
 * Weak-topic identification
 * Revision plan generation
 * Practice set generation
+* Revision plans and practice sets can be saved as text files.
 * Local data storage
 * Input validation and error handling
 
@@ -129,6 +137,8 @@ For each topic, the system shall calculate:
 
 **Performance Percentage = Total Score / Total Maximum Marks × 100**
 
+If a student has more than one result for the same question, only the latest result shall be used in the analysis. The latest result shall be the one with the newest date; if two results have the same date, the one recorded later shall be used. Older results shall remain in the data file.
+
 The analysis shall display:
 
 * Topic
@@ -137,11 +147,15 @@ The analysis shall display:
 * Total maximum marks
 * Performance percentage
 
+"Attempts" shall mean the number of different questions the student has answered on the topic.
+
 Topics shall be displayed from the lowest percentage to the highest percentage.
 
 ### FR-06 Identify Weak Topics
 
-A topic shall be classified as a **weak topic** when the student's performance percentage for that topic is below 60%.
+A topic shall be classified as a **weak topic** when the student's performance percentage for that topic is below 60%. A topic at exactly 60% is not weak.
+
+In the whole-class analysis, the system shall also show, for each topic, how many students are individually below 60% (for example "2/5"). A class average at or above 60% shall not be reported as "no weak topics" while some students are still below 60%.
 
 The system shall clearly identify weak topics in the performance analysis.
 
@@ -159,6 +173,17 @@ The revision plan shall:
 * Suggest a difficulty level for practice
 * Suggest relevant questions from the question bank
 
+Suggested difficulty: below 40% - Easy (priority HIGH); 40% to below 60% - Medium (priority MEDIUM).
+
+Suggested questions shall be ordered as follows:
+
+1. not yet attempted, at the suggested difficulty
+2. not yet attempted, one level harder
+3. already attempted, at the suggested difficulty
+4. all other questions
+
+A student shall never be offered a question more than one level above the suggested difficulty while other questions are available.
+
 If the student has no weak topics, the system shall display an appropriate message and suggest further practice.
 
 ### FR-08 Generate Practice Set
@@ -171,6 +196,8 @@ The teacher shall be able to select:
 * Topic
 * Difficulty level
 * Number of questions
+
+The teacher may choose "Any difficulty". If a Student ID is given and the student has results on the topic, questions shall be ordered in the same way as in the revision plan, so new questions come first.
 
 The system shall select questions from the question bank that match the selected criteria.
 
@@ -194,6 +221,8 @@ Each exam question shall contain the following fields:
 * `difficulty` – Easy, Medium, or Hard
 
 The `question_id` shall be unique within the question bank.
+
+The demo question bank is stored in `data/questions.json` (30 questions). Topic names follow the six topics of the 4CP0 specification: Problem solving, Programming, Data, Computers, Communication and the internet, The bigger picture.
 
 ### 6.2 Student Result Data
 
@@ -303,3 +332,4 @@ The following cases shall be tested:
 | Restart the application                       | Previously saved data is still available                               |
 
 The evaluation will also consider usability, code organisation, input validation, error handling, and data persistence.
+
