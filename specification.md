@@ -4,6 +4,7 @@
 |---|---|---|
 | 1.0 | 2026-10-02 | First version |
 | 1.1 | 2026-10-28 | Latest-attempt scoring, class weak-student count, revised question ranking, IGCSE 4CP0 demo question bank |
+| 1.2 | 2026-10-29 | Clarified storage error handling and added input and storage evaluation cases |
 
 ## 1. Introduction
 
@@ -307,6 +308,10 @@ The system shall:
 * Display a clear error message when no search results are found.
 * Display a clear message when no suitable practice questions are available.
 * Handle missing data files by creating them when necessary.
+* Ignore incomplete or invalid records loaded from a data file and warn the user.
+* Preserve an unreadable data file as a backup, start with no records from that file, and warn the user.
+* If saving a newly added record fails, display an error and remove the unsaved record from the in-memory data.
+* Keep generated text files inside the application data folder, even when generated filenames contain unsafe characters.
 
 Unexpected errors should be handled safely where possible so that the application does not terminate without an understandable message.
 
@@ -330,6 +335,11 @@ The following cases shall be tested:
 | A topic has a percentage below 60%            | The topic is identified as weak                                        |
 | Generate a practice set                       | The requested number of suitable questions is displayed when available |
 | Restart the application                       | Previously saved data is still available                               |
+| Enter invalid numeric input or an out-of-range value | The system explains the problem and requests valid input again |
+| Enter an invalid menu choice or confirmation response | The system rejects the response and requests a valid choice |
+| Load incomplete or invalid records            | Invalid records are ignored and a warning is displayed                 |
+| Load a damaged JSON data file                 | The damaged file is preserved as a backup and a warning is displayed   |
+| Fail to save a newly added record             | The system displays an error and does not retain the unsaved record    |
+| Save a generated text file with an unsafe filename | The file is saved inside the application data folder                |
 
 The evaluation will also consider usability, code organisation, input validation, error handling, and data persistence.
-

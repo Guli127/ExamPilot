@@ -13,15 +13,17 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from datetime import date
+from unittest.mock import patch
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
 from exampilot import analysis, planning  # noqa: E402
-from exampilot.app import class_status_message, print_class_summary  # noqa: E402
+from exampilot.app import add_and_save, class_status_message, print_class_summary  # noqa: E402
+from exampilot.inputs import confirm, get_choice, get_int, get_text  # noqa: E402
 from exampilot.questions import create_question, search_questions  # noqa: E402
 from exampilot.results import create_result  # noqa: E402
-from exampilot.storage import DataStore  # noqa: E402
+from exampilot.storage import DataStore, StorageError  # noqa: E402
 
 
 def sample_questions():
@@ -90,6 +92,69 @@ class QuestionTests(unittest.TestCase):
 
     def test_search_no_matches(self):
         self.assertEqual(search_questions(sample_questions(), topic="Networking"), [])
+
+
+class InputTests(unittest.TestCase):
+    def test_get_text_reprompts_for_blank_value(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["  ", " Arrays "]), redirect_stdout(output):
+            value = get_text("Topic: ")
+
+        self.assertEqual(value, "Arrays")
+        self.assertIn("This field is required", output.getvalue())
+
+    def test_get_int_reprompts_for_non_integer_and_out_of_range_values(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["abc", "0", "11", "10"]), redirect_stdout(output):
+            value = get_int("Marks: ", minimum=1, maximum=10)
+
+        self.assertEqual(value, 10)
+        self.assertIn("Please enter a whole number", output.getvalue())
+        self.assertIn("at least 1", output.getvalue())
+        self.assertIn("no greater than 10", output.getvalue())
+
+    def test_get_choice_accepts_case_insensitive_name_after_invalid_choice(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["4", "mEdIuM"]), redirect_stdout(output):
+            value = get_choice("Difficulty: ", ["Easy", "Medium", "Hard"])
+
+        self.assertEqual(value, "Medium")
+        self.assertIn("Invalid choice", output.getvalue())
+
+    def test_confirm_reprompts_until_yes_or_no(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["perhaps", " YES ", "n"]), redirect_stdout(output):
+            self.assertTrue(confirm("Save?"))
+            self.assertFalse(confirm("Save?"))
+
+        self.assertIn("Please type y or n", output.getvalue())
+
+
+class AddAndSaveTests(unittest.TestCase):
+    def test_successful_save_keeps_record(self):
+        records = []
+        record = {"question_id": "Q1"}
+        saved = []
+
+        self.assertTrue(add_and_save(records, record, lambda: saved.append(True)))
+        self.assertEqual(records, [record])
+        self.assertEqual(saved, [True])
+
+    def test_failed_save_rolls_back_record(self):
+        records = []
+        output = io.StringIO()
+        record = {"question_id": "Q1"}
+
+        def fail_save():
+            raise StorageError("disk full")
+
+        with redirect_stdout(output):
+            saved = add_and_save(records, record, fail_save)
+
+        self.assertFalse(saved)
+        self.assertEqual(records, [])
+        self.assertIn("disk full", output.getvalue())
+        self.assertIn("Nothing was saved", output.getvalue())
 
 
 class ResultTests(unittest.TestCase):
@@ -338,6 +403,27 @@ class StorageTests(unittest.TestCase):
         store = DataStore(self.data_dir)
         self.assertEqual(len(store.questions), 1)
         self.assertTrue(store.warnings)
+
+    def test_records_with_boolean_numeric_fields_are_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        question["max_marks"] = True
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question, sample_questions()[1]], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual([record["question_id"] for record in store.questions], ["Q2"])
+        self.assertTrue(any("1 incomplete record" in warning for warning in store.warnings))
+
+    def test_save_text_sanitizes_filename_and_writes_lines(self):
+        store = DataStore(self.data_dir)
+
+        saved_path = store.save_text("..\\outside.txt", ["First line", "Second line"])
+
+        self.assertEqual(os.path.dirname(os.path.abspath(saved_path)), os.path.abspath(self.data_dir))
+        with open(saved_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "First line\nSecond line\n")
 
 
 class EndToEndTests(unittest.TestCase):

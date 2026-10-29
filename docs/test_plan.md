@@ -27,8 +27,8 @@ Section 10 also names broader criteria that are not separate functional test cas
 | --- | --- | --- |
 | Usability | `EndToEndTests.test_full_session_with_invalid_input_and_restart`; `EndToEndTests.test_empty_bank_messages` | **PARTIALLY VERIFIED** — menu flows, prompts, and empty-state messages are exercised. Overall ease of use still requires human evaluation. |
 | Code organisation | No automated test directly evaluates code organisation. | **NOT AUTOMATED** — assess through code review. |
-| Input validation | Question, result, and practice-set validation tests; end-to-end invalid-input coverage. | **PASS** — covered invalid values are rejected or re-prompted as expected. |
-| Error handling | `StorageTests.test_corrupt_file_is_set_aside`; `StorageTests.test_incomplete_records_ignored`; `EndToEndTests.test_empty_bank_messages`; `EndToEndTests.test_input_ending_early_exits_cleanly` | **PASS** — covered damaged or incomplete files, empty data, and early input termination are handled without an uncaught traceback. |
+| Input validation | Question, result, and practice-set validation tests; `InputTests.test_get_text_reprompts_for_blank_value`; `InputTests.test_get_int_reprompts_for_non_integer_and_out_of_range_values`; `InputTests.test_get_choice_accepts_case_insensitive_name_after_invalid_choice`; `InputTests.test_confirm_reprompts_until_yes_or_no`; end-to-end invalid-input coverage. | **PASS** — invalid values are rejected or re-prompted as expected. |
+| Error handling | `StorageTests.test_corrupt_file_is_set_aside`; `StorageTests.test_incomplete_records_ignored`; `StorageTests.test_records_with_boolean_numeric_fields_are_ignored`; `AddAndSaveTests.test_failed_save_rolls_back_record`; `EndToEndTests.test_empty_bank_messages`; `EndToEndTests.test_input_ending_early_exits_cleanly` | **PASS** — damaged or invalid records, failed saves, empty data, and early input termination are handled without losing in-memory consistency or raising an uncaught traceback. |
 | Data persistence | `StorageTests.test_data_survives_restart`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | **PASS** — saved data remains available after reopening the store or restarting the application. |
 
 ## Verification record
@@ -38,5 +38,6 @@ Run with `python -m unittest discover tests -v`.
 | Date | Python | Result |
 | --- | --- | --- |
 | 2026-10-22 | 3.13.5 | **PASS** — 31 tests ran successfully. |
+| 2026-10-29 | 3.14.8 | **PASS** — 50 tests ran successfully. |
 
 As B/C/D feature pull requests arrive, add rows for their new features to the functional evaluation cases table, including the relevant tests and their expected and actual results. No additional B/C/D feature scope is identified in the current evaluation plan or test suite, so this document does not invent feature rows in advance.
