@@ -3,6 +3,7 @@
 Run from the project folder:  python -m unittest discover tests -v
 """
 
+import io
 import json
 import os
 import random
@@ -10,15 +11,19 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from datetime import date
+from contextlib import redirect_stdout
+from datetime import date, timedelta
+from unittest.mock import patch
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
 from exampilot import analysis, planning  # noqa: E402
+from exampilot.app import add_and_save, class_status_message, print_class_summary  # noqa: E402
+from exampilot.inputs import confirm, get_choice, get_int, get_text  # noqa: E402
 from exampilot.questions import create_question, search_questions  # noqa: E402
 from exampilot.results import create_result, import_results_csv  # noqa: E402
-from exampilot.storage import DataStore  # noqa: E402
+from exampilot.storage import DataStore, StorageError  # noqa: E402
 
 
 def sample_questions():
@@ -89,6 +94,69 @@ class QuestionTests(unittest.TestCase):
         self.assertEqual(search_questions(sample_questions(), topic="Networking"), [])
 
 
+class InputTests(unittest.TestCase):
+    def test_get_text_reprompts_for_blank_value(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["  ", " Arrays "]), redirect_stdout(output):
+            value = get_text("Topic: ")
+
+        self.assertEqual(value, "Arrays")
+        self.assertIn("This field is required", output.getvalue())
+
+    def test_get_int_reprompts_for_non_integer_and_out_of_range_values(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["abc", "0", "11", "10"]), redirect_stdout(output):
+            value = get_int("Marks: ", minimum=1, maximum=10)
+
+        self.assertEqual(value, 10)
+        self.assertIn("Please enter a whole number", output.getvalue())
+        self.assertIn("at least 1", output.getvalue())
+        self.assertIn("no greater than 10", output.getvalue())
+
+    def test_get_choice_accepts_case_insensitive_name_after_invalid_choice(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["4", "mEdIuM"]), redirect_stdout(output):
+            value = get_choice("Difficulty: ", ["Easy", "Medium", "Hard"])
+
+        self.assertEqual(value, "Medium")
+        self.assertIn("Invalid choice", output.getvalue())
+
+    def test_confirm_reprompts_until_yes_or_no(self):
+        output = io.StringIO()
+        with patch("builtins.input", side_effect=["perhaps", " YES ", "n"]), redirect_stdout(output):
+            self.assertTrue(confirm("Save?"))
+            self.assertFalse(confirm("Save?"))
+
+        self.assertIn("Please type y or n", output.getvalue())
+
+
+class AddAndSaveTests(unittest.TestCase):
+    def test_successful_save_keeps_record(self):
+        records = []
+        record = {"question_id": "Q1"}
+        saved = []
+
+        self.assertTrue(add_and_save(records, record, lambda: saved.append(True)))
+        self.assertEqual(records, [record])
+        self.assertEqual(saved, [True])
+
+    def test_failed_save_rolls_back_record(self):
+        records = []
+        output = io.StringIO()
+        record = {"question_id": "Q1"}
+
+        def fail_save():
+            raise StorageError("disk full")
+
+        with redirect_stdout(output):
+            saved = add_and_save(records, record, fail_save)
+
+        self.assertFalse(saved)
+        self.assertEqual(records, [])
+        self.assertIn("disk full", output.getvalue())
+        self.assertIn("Nothing was saved", output.getvalue())
+
+
 class ResultTests(unittest.TestCase):
     def setUp(self):
         self.bank = sample_questions()
@@ -120,6 +188,11 @@ class ResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "valid calendar date"):
             create_result(self.bank, "S001", "Q1", 1, record_date="2026-02-30")
 
+    def test_future_date_is_rejected_for_manual_result(self):
+        future = (date.today() + timedelta(days=1)).isoformat()
+        with self.assertRaisesRegex(ValueError, "Date cannot be in the future."):
+            create_result(self.bank, "S001", "Q1", 1, record_date=future)
+
     def test_csv_import_skips_invalid_rows_and_defaults_date(self):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
                                          delete=False, suffix=".csv") as csv_file:
@@ -136,6 +209,39 @@ class ResultTests(unittest.TestCase):
             self.assertEqual(len(warnings), 2)
             self.assertEqual(results[0]["date"], "2026-10-08")
             self.assertRegex(results[1]["date"], r"^\d{4}-\d{2}-\d{2}$")
+        finally:
+            os.unlink(path)
+
+    def test_csv_import_rejects_future_date_and_decimal_score(self):
+        future = (date.today() + timedelta(days=1)).isoformat()
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                         delete=False, suffix=".csv") as csv_file:
+            csv_file.write("student_id,question_id,score,date\n")
+            csv_file.write(f"S001,Q1,1,{future}\n")
+            csv_file.write("S002,Q1,1.5,2026-10-08\n")
+            path = csv_file.name
+        try:
+            results = []
+            count, warnings = import_results_csv(self.bank, results, path)
+            self.assertEqual(count, 0)
+            self.assertEqual(results, [])
+            self.assertIn("Date cannot be in the future.", "\n".join(warnings))
+            self.assertIn("Score must be a whole number.", "\n".join(warnings))
+        finally:
+            os.unlink(path)
+
+    def test_csv_import_reports_non_utf8_file(self):
+        with tempfile.NamedTemporaryFile(mode="wb", delete=False, suffix=".csv") as csv_file:
+            csv_file.write(b"student_id,question_id,score,date\n")
+            csv_file.write(b"S001,Q1,1,\xff\n")
+            path = csv_file.name
+        try:
+            count, warnings = import_results_csv(self.bank, [], path)
+            self.assertEqual(count, 0)
+            self.assertEqual(
+                warnings,
+                ["Could not read the file. Please save it in Excel as CSV UTF-8."],
+            )
         finally:
             os.unlink(path)
 
@@ -177,7 +283,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual([item["topic"] for item in plan["weak"]], ["Arrays", "Data Representation"])
         arrays = plan["weak"][0]
         self.assertEqual((arrays["priority"], arrays["difficulty"]), ("HIGH", "Easy"))
-        self.assertEqual(arrays["questions"][0]["question_id"], "Q1")  # Easy first
+        # Easy and Medium are already done, so redo Easy before the new Hard question.
+        self.assertEqual([q["question_id"] for q in arrays["questions"]], ["Q1", "Q2", "Q3"])
         self.assertEqual(plan["strong"], ["Networks"])
         text = "\n".join(planning.format_revision_plan(plan, date(2026, 10, 2)))
         self.assertIn("30.0%", text)
@@ -190,6 +297,97 @@ class AnalysisTests(unittest.TestCase):
 
     def test_revision_plan_unknown_student(self):
         self.assertIsNone(planning.build_revision_plan(self.bank, self.results, "NOBODY"))
+
+    def test_new_question_at_suggested_level_comes_first(self):
+        bank = sample_questions()
+        bank.append(create_question(bank, "Q6", "State what an array index starts at.",
+                                    "4CP0/01 June 2025", "Arrays", 2, "Easy"))
+        results = [
+            create_result(bank, "S001", "Q1", 1),  # attempted Easy
+            create_result(bank, "S001", "Q2", 1),  # attempted Medium; Arrays 2/10 = 20%
+        ]
+        plan = planning.build_revision_plan(bank, results, "S001")
+        ids = [q["question_id"] for q in plan["weak"][0]["questions"]]
+        self.assertEqual(plan["weak"][0]["difficulty"], "Easy")
+        self.assertEqual(ids, ["Q6", "Q1", "Q2"])
+
+    def test_class_counts_students_below_60_on_each_topic(self):
+        rows = {row["topic"]: row for row in analysis.class_topic_summary(self.results)}
+        # S001 is 30% on Arrays; S002 is 4/4. Pooled 7/14 is still below 60%.
+        self.assertEqual((rows["Arrays"]["students"], rows["Arrays"]["weak_students"]), (2, 1))
+        self.assertTrue(rows["Arrays"]["weak"])
+        self.assertEqual(rows["Data Representation"]["weak_students"], 1)
+        self.assertEqual((rows["Networks"]["students"], rows["Networks"]["weak_students"]), (1, 0))
+
+    def test_exactly_60_for_one_student_is_not_a_weak_student(self):
+        results = [
+            {"student_id": "S001", "topic": "Arrays", "score": 3, "max_marks": 5},
+            {"student_id": "S002", "topic": "Arrays", "score": 1, "max_marks": 4},
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertEqual((row["students"], row["weak_students"]), (2, 1))
+
+    def test_pooled_percentage_can_hide_a_weak_student(self):
+        results = [
+            {"student_id": "S001", "topic": "Networks", "score": 1, "max_marks": 2},
+            {"student_id": "S002", "topic": "Networks", "score": 9, "max_marks": 10},
+            {"student_id": "S003", "topic": "Networks", "score": 9, "max_marks": 10},
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertGreaterEqual(row["percent"], analysis.WEAK_THRESHOLD)
+        self.assertFalse(row["weak"])
+        self.assertEqual((row["students"], row["weak_students"]), (3, 1))
+
+    def test_latest_attempt_is_the_current_score(self):
+        older = create_result(self.bank, "S001", "Q1", 1, today=date(2026, 10, 1))
+        newer = create_result(self.bank, "S001", "Q1", 4, today=date(2026, 10, 2))
+        recorded = [older, newer]
+        summary = analysis.topic_summary(recorded)
+        self.assertEqual((summary[0]["score"], summary[0]["max_marks"], summary[0]["attempts"]), (4, 4, 1))
+        self.assertFalse(summary[0]["weak"])
+        self.assertEqual(len(recorded), 2)
+
+    def test_same_date_keeps_the_later_row(self):
+        first = create_result(self.bank, "S001", "Q1", 1, today=date(2026, 10, 1))
+        second = create_result(self.bank, "S001", "Q1", 4, today=date(2026, 10, 1))
+        self.assertEqual(analysis.topic_summary([first, second])[0]["score"], 4)
+        self.assertEqual(analysis.topic_summary([second, first])[0]["score"], 1)
+
+    def test_class_count_uses_the_latest_attempt(self):
+        results = [
+            create_result(self.bank, "S001", "Q4", 1, today=date(2026, 10, 1)),
+            create_result(self.bank, "S001", "Q4", 5, today=date(2026, 10, 2)),
+        ]
+        row = analysis.class_topic_summary(results)[0]
+        self.assertEqual((row["score"], row["weak_students"]), (5, 0))
+
+    def test_class_summary_with_no_results(self):
+        self.assertEqual(analysis.class_topic_summary([]), [])
+
+    def test_class_average_message_does_not_hide_weak_students(self):
+        hidden = analysis.class_topic_summary([
+            {"student_id": "S001", "topic": "Networks", "score": 1, "max_marks": 2},
+            {"student_id": "S002", "topic": "Networks", "score": 9, "max_marks": 10},
+            {"student_id": "S003", "topic": "Networks", "score": 9, "max_marks": 10},
+        ])
+        text = class_status_message(hidden)
+        self.assertIn("class average is at or above 60%", text)
+        self.assertNotIn("No weak topics", text)
+
+        clear = analysis.class_topic_summary([
+            create_result(self.bank, "S001", "Q4", 5),
+        ])
+        self.assertIn("No weak topics", class_status_message(clear))
+
+    def test_class_table_shows_how_many_students_are_weak(self):
+        summary = analysis.class_topic_summary(self.results)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            print_class_summary(summary)
+        text = output.getvalue()
+        self.assertIn("Weak students", text)
+        self.assertIn("1/2", text)  # Arrays: S001 is weak, S002 is not
+        self.assertIn("0/1", text)  # Networks: S001 is at 80%
 
 
 class PracticeSetTests(unittest.TestCase):
@@ -208,12 +406,21 @@ class PracticeSetTests(unittest.TestCase):
     def test_no_matches(self):
         self.assertEqual(planning.build_practice_set(self.bank, "Networks", "Hard", 3), [])
 
+    def test_practice_set_steps_up_after_suggested_level_is_used(self):
+        bank = sample_questions()
+        bank.append(create_question(bank, "Q6", "State what an array index starts at.",
+                                    "4CP0/01 June 2025", "Arrays", 2, "Easy"))
+        results = [
+            create_result(bank, "S001", "Q1", 1),
+            create_result(bank, "S001", "Q2", 1),  # Arrays 2/10 = 20% -> Easy
+        ]
+        chosen = planning.build_practice_set(bank, "Arrays", None, 2, results, "S001")
+        self.assertEqual([q["question_id"] for q in chosen], ["Q6", "Q1"])
+
     def test_unattempted_questions_first_for_student(self):
         results = [create_result(self.bank, "S001", "Q1", 1), create_result(self.bank, "S001", "Q2", 1)]
-        for seed in range(10):
-            chosen = planning.build_practice_set(self.bank, "Arrays", None, 1, results, "s001",
-                                                 rng=random.Random(seed))
-            self.assertEqual(chosen[0]["question_id"], "Q3")
+        chosen = planning.build_practice_set(self.bank, "Arrays", None, 1, results, "s001")
+        self.assertEqual(chosen[0]["question_id"], "Q1")
 
     def test_invalid_count_rejected(self):
         with self.assertRaises(ValueError):
@@ -272,6 +479,27 @@ class StorageTests(unittest.TestCase):
         store = DataStore(self.data_dir)
         self.assertEqual(store.results, [])
         self.assertTrue(store.warnings)
+
+    def test_records_with_boolean_numeric_fields_are_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        question["max_marks"] = True
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question, sample_questions()[1]], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual([record["question_id"] for record in store.questions], ["Q2"])
+        self.assertTrue(any("1 incomplete record" in warning for warning in store.warnings))
+
+    def test_save_text_sanitizes_filename_and_writes_lines(self):
+        store = DataStore(self.data_dir)
+
+        saved_path = store.save_text("..\\outside.txt", ["First line", "Second line"])
+
+        self.assertEqual(os.path.dirname(os.path.abspath(saved_path)), os.path.abspath(self.data_dir))
+        with open(saved_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "First line\nSecond line\n")
 
 
 class EndToEndTests(unittest.TestCase):
