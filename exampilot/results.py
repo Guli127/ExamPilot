@@ -17,12 +17,16 @@ def _normalise_date(value):
         if not DATE_PATTERN.fullmatch(value):
             raise ValueError("Date must use YYYY-MM-DD format.")
         try:
-            return date.fromisoformat(value).isoformat()
+            parsed = date.fromisoformat(value)
         except ValueError:
             raise ValueError("Date must be a valid calendar date in YYYY-MM-DD format.")
-    if type(value) is date:
-        return value.isoformat()
-    raise ValueError("Date must use YYYY-MM-DD format.")
+    elif type(value) is date:
+        parsed = value
+    else:
+        raise ValueError("Date must use YYYY-MM-DD format.")
+    if parsed > date.today():
+        raise ValueError("Date cannot be in the future.")
+    return parsed.isoformat()
 
 
 def create_result(questions, student_id, question_id, score, today=None, record_date=None):
@@ -39,8 +43,8 @@ def create_result(questions, student_id, question_id, score, today=None, record_
     if question is None:
         raise ValueError(f"No question with ID '{question_id.strip()}' exists in the question bank.")
 
-    if isinstance(score, bool) or not isinstance(score, (int, float)):
-        raise ValueError("Score must be a number.")
+    if isinstance(score, bool) or not isinstance(score, int):
+        raise ValueError("Score must be a whole number.")
     if score < 0:
         raise ValueError("Score cannot be below zero.")
     if score > question["max_marks"]:
@@ -84,7 +88,9 @@ def import_results_csv(questions, results, csv_path):
                     raw_score = (row.get("score") or "").strip()
                     if not raw_score:
                         raise ValueError("Score is required.")
-                    score = float(raw_score) if "." in raw_score else int(raw_score)
+                    if not re.fullmatch(r"[+-]?\d+", raw_score):
+                        raise ValueError("Score must be a whole number.")
+                    score = int(raw_score)
                     record_date = (row.get("date") or "").strip() or date.today().isoformat()
                     imported.append(create_result(
                         questions, student_id, question_id, score,
@@ -92,6 +98,8 @@ def import_results_csv(questions, results, csv_path):
                     ))
                 except (TypeError, ValueError, AttributeError) as error:
                     warnings.append(f"Warning: CSV row {line_number} skipped ({error})")
+    except UnicodeDecodeError:
+        return 0, ["Could not read the file. Please save it in Excel as CSV UTF-8."]
     except (OSError, csv.Error) as error:
         return 0, [f"Warning: could not read CSV file ({error})."]
 

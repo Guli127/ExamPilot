@@ -12,7 +12,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import patch
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -188,6 +188,11 @@ class ResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "valid calendar date"):
             create_result(self.bank, "S001", "Q1", 1, record_date="2026-02-30")
 
+    def test_future_date_is_rejected_for_manual_result(self):
+        future = (date.today() + timedelta(days=1)).isoformat()
+        with self.assertRaisesRegex(ValueError, "Date cannot be in the future."):
+            create_result(self.bank, "S001", "Q1", 1, record_date=future)
+
     def test_csv_import_skips_invalid_rows_and_defaults_date(self):
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
                                          delete=False, suffix=".csv") as csv_file:
@@ -204,6 +209,39 @@ class ResultTests(unittest.TestCase):
             self.assertEqual(len(warnings), 2)
             self.assertEqual(results[0]["date"], "2026-10-08")
             self.assertRegex(results[1]["date"], r"^\d{4}-\d{2}-\d{2}$")
+        finally:
+            os.unlink(path)
+
+    def test_csv_import_rejects_future_date_and_decimal_score(self):
+        future = (date.today() + timedelta(days=1)).isoformat()
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                         delete=False, suffix=".csv") as csv_file:
+            csv_file.write("student_id,question_id,score,date\n")
+            csv_file.write(f"S001,Q1,1,{future}\n")
+            csv_file.write("S002,Q1,1.5,2026-10-08\n")
+            path = csv_file.name
+        try:
+            results = []
+            count, warnings = import_results_csv(self.bank, results, path)
+            self.assertEqual(count, 0)
+            self.assertEqual(results, [])
+            self.assertIn("Date cannot be in the future.", "\n".join(warnings))
+            self.assertIn("Score must be a whole number.", "\n".join(warnings))
+        finally:
+            os.unlink(path)
+
+    def test_csv_import_reports_non_utf8_file(self):
+        with tempfile.NamedTemporaryFile(mode="wb", delete=False, suffix=".csv") as csv_file:
+            csv_file.write(b"student_id,question_id,score,date\n")
+            csv_file.write(b"S001,Q1,1,\xff\n")
+            path = csv_file.name
+        try:
+            count, warnings = import_results_csv(self.bank, [], path)
+            self.assertEqual(count, 0)
+            self.assertEqual(
+                warnings,
+                ["Could not read the file. Please save it in Excel as CSV UTF-8."],
+            )
         finally:
             os.unlink(path)
 
@@ -431,6 +469,17 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(store.questions), 1)
         self.assertTrue(store.warnings)
 
+    def test_invalid_result_dates_are_ignored(self):
+        os.makedirs(self.data_dir)
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([{"student_id": "S1", "question_id": "Q1", "topic": "T",
+                        "score": 1, "max_marks": 2, "date": "01/10/2026"}], f)
+        store = DataStore(self.data_dir)
+        self.assertEqual(store.results, [])
+        self.assertTrue(store.warnings)
+
     def test_records_with_boolean_numeric_fields_are_ignored(self):
         os.makedirs(self.data_dir)
         question = sample_questions()[0]
@@ -451,17 +500,6 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(os.path.dirname(os.path.abspath(saved_path)), os.path.abspath(self.data_dir))
         with open(saved_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "First line\nSecond line\n")
-
-    def test_invalid_result_dates_are_ignored(self):
-        os.makedirs(self.data_dir)
-        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
-            json.dump([], f)
-        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
-            json.dump([{"student_id": "S1", "question_id": "Q1", "topic": "T",
-                        "score": 1, "max_marks": 2, "date": "01/10/2026"}], f)
-        store = DataStore(self.data_dir)
-        self.assertEqual(store.results, [])
-        self.assertTrue(store.warnings)
 
 
 class EndToEndTests(unittest.TestCase):
