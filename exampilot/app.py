@@ -1,3 +1,8 @@
+import sys
+import os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+__package__ = "exampilot"
+
 """Menu screens for ExamPilot. Each menu option has one handler function."""
 
 from datetime import date
@@ -127,6 +132,87 @@ def search_question_bank(store):
     print(f"\nQuestions matching {criteria}:\n")
     show_questions(matches)
 
+def delete_question(store):
+    print_header("Delete a question")
+    if not store.questions:
+        print("The question bank is empty. Nothing to delete.")
+        return
+
+    question_id = get_text("Question ID to delete: ")
+    question = find_question(store.questions, question_id)
+    if question is None:
+        print(f"  No question with ID '{question_id}' found.")
+        return
+
+    print(f"  Found: {question['question_text']}")
+    print(f"  Topic: {question['topic']} | Marks: {question['max_marks']}")
+    confirm = get_text("Type 'YES' to confirm deletion: ").upper()
+    if confirm != "YES":
+        print("Deletion cancelled.")
+        return
+
+    store.questions.remove(question)
+    try:
+        store.save_questions()
+        print(f"Question {question_id} deleted and saved.")
+    except Exception as e:
+        store.questions.append(question)
+        print(f"Error saving, restored question: {e}")
+
+def edit_question(store):
+    print_header("Edit a question")
+    if not store.questions:
+        print("The question bank is empty. Nothing to edit.")
+        return
+
+    question_id = input("Question ID to edit: ").strip()
+    question = find_question(store.questions, question_id)
+    if question is None:
+        print(f"  No question with ID '{question_id}' found.")
+        return
+
+    print(f"  Current: {question['question_text']}")
+    print(f"  Paper: {question['paper_id']} | Topic: {question['topic']} | "
+          f"Marks: {question['max_marks']} | Difficulty: {question['difficulty']}")
+    
+    # 题干：回车跳过
+    new_text = input(f"New question text (blank to keep): ")
+    if new_text.strip():
+        question["question_text"] = new_text.strip()
+
+    # 试卷：回车跳过（不用 get_text）
+    new_paper = input(f"New paper (blank to keep '{question['paper_id']}'): ")
+    if new_paper.strip():
+        question["paper_id"] = new_paper.strip()
+
+    # 主题：回车跳过（不用 get_text）
+    new_topic = input(f"New topic (blank to keep '{question['topic']}'): ")
+    if new_topic.strip():
+        question["topic"] = normalise_topic(new_topic, known_topics(store.questions))
+
+    # 分数：输 0 回车保持原值（不用 get_int，避免参数报错）
+    new_marks_str = input(f"New max marks (0 to keep current, current={question['max_marks']}): ")
+    if new_marks_str.strip():
+        try:
+            new_marks = int(new_marks_str)
+            if new_marks > 0:
+                question["max_marks"] = new_marks
+        except ValueError:
+            print("  Invalid number, marks unchanged.")
+
+    # 难度：输 0 回车保持原值
+    new_diff = input("New difficulty (1-5, 0 to keep current): ")
+    if new_diff.strip() and new_diff != "0":
+        if new_diff in ["1","2","3","4","5"]:
+            question["difficulty"] = int(new_diff)
+        else:
+            print("  Invalid difficulty, unchanged.")
+
+    try:
+        store.save_questions()
+        print(f"Question {question_id} updated and saved.")
+    except Exception as e:
+        print(f"Error saving changes: {e}")
 
 # ---------------------------------------------------------------------------
 # 4. Results
@@ -330,11 +416,13 @@ MENU = """
  1. Add an exam question
  2. View the question bank
  3. Search questions
- 4. Record a student result
- 5. Analyse performance
- 6. Generate a revision plan
- 7. Generate a practice set
- 8. Import results from CSV
+ 4. Delete a question
+ 5. Edit a question
+ 6. Record a student result
+ 7. Analyse performance
+ 8. Generate a revision plan
+ 9. Generate a practice set
+ 10. Import results from CSV
  0. Exit
 ==================================================="""
 
@@ -342,11 +430,13 @@ ACTIONS = {
     "1": add_question,
     "2": view_question_bank,
     "3": search_question_bank,
-    "4": record_result,
-    "5": analyse_performance,
-    "6": generate_revision_plan,
-    "7": generate_practice_set,
-    "8": import_results,
+    "4": delete_question,
+    "5": edit_question,
+    "6": record_result,
+    "7": analyse_performance,
+    "8": generate_revision_plan,
+    "9": generate_practice_set,
+    "10": import_results,
 }
 
 
@@ -361,13 +451,13 @@ def main():
 
     while True:
         print(MENU)
-        choice = input("Choose an option (0-8): ").strip()
+        choice = input("Choose an option (0-10): ").strip()
         if choice == "0":
             print("Goodbye!")
             return 0
         action = ACTIONS.get(choice)
         if action is None:
-            print("Invalid choice. Please enter a number from 0 to 8.")
+            print("Invalid choice. Please enter a number from 0 to 10.")
             continue
         try:
             action(store)
@@ -387,3 +477,6 @@ def run():
     except (KeyboardInterrupt, EOFError):
         print("\nGoodbye!")
         return 0
+
+if __name__ == "__main__":
+    run()
