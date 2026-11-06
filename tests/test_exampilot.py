@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -21,7 +22,7 @@ sys.path.insert(0, PROJECT_DIR)
 from exampilot import analysis, planning  # noqa: E402
 from exampilot.app import add_and_save, class_status_message, print_class_summary  # noqa: E402
 from exampilot.inputs import confirm, get_choice, get_int, get_text  # noqa: E402
-from exampilot.questions import create_question, search_questions  # noqa: E402
+from exampilot.questions import create_question, find_question, search_questions  # noqa: E402
 from exampilot.results import create_result, import_results_csv  # noqa: E402
 from exampilot.storage import DataStore, StorageError  # noqa: E402
 
@@ -514,7 +515,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_full_session_with_invalid_input_and_restart(self):
         code, out = run_app(self.data_dir, [
-            "9",                                                     # invalid menu choice
+            "99",                                                     # invalid menu choice
             "1", "", "Q1", "", "Define an array.", "4CP0/01 June 2023", "Arrays",  # empty ID and text re-asked
             "abc", "0", "4", "5", "1", "",                           # bad marks, bad difficulty
             "1", "q1", "Q2", "Write a linear search.", "4CP0/01 June 2023", "arrays", "6", "2", "",  # duplicate ID
@@ -558,6 +559,71 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertNotIn("Traceback", out)
 
+class TestDeleteEdit(unittest.TestCase):
+
+    def setUp(self):
+        self.store = DataStore()
+        # 清空已有数据，确保测试独立
+        self.store.questions.clear()
+        self.store.results.clear()
+        # 添加一道测试题目
+        self.test_q = {
+            "question_id": "TEST_Q1",
+            "question_text": "What is 1+1?",
+            "paper_id": "TestPaper",
+            "topic": "Math",
+            "max_marks": 10,
+            "difficulty": "Easy"
+        }
+        self.store.questions.append(self.test_q)
+        self.store.save_questions()
+
+    def test_edit_valid(self):
+        """正常编辑：改题干和难度"""
+        from exampilot.app import edit_question
+        # 模拟用户输入：QID -> 新题干 -> 回车保持试卷 -> 回车保持主题 -> 回车保持满分 -> 选2 Medium
+        inputs = ["TEST_Q1", "What is 2+2?", "", "", "", "2"]
+        with unittest.mock.patch('builtins.input', side_effect=inputs):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual(q["question_text"], "What is 2+2?")
+        self.assertEqual(q["difficulty"], "Medium")
+
+    def test_edit_invalid_marks(self):
+        """无效满分输入，应该保持不变"""
+        from exampilot.app import edit_question
+        inputs = ["TEST_Q1", "", "", "", "-5", ""]  # -5无效，然后回车跳过难度
+        with unittest.mock.patch('builtins.input', side_effect=inputs):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual(q["max_marks"], 10)
+
+    def test_delete_no_results(self):
+        """无成绩时正常删除"""
+        from exampilot.app import delete_question
+        inputs = ["TEST_Q1", "yes"]
+        with unittest.mock.patch('builtins.input', side_effect=inputs):
+            delete_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertIsNone(q)
+
+    def test_delete_has_results_refused(self):
+        """有成绩时拒绝删除"""
+        from exampilot.app import delete_question
+        # 先加一条成绩
+        self.store.results.append({
+            "student_id": "STU001",
+            "question_id": "TEST_Q1",
+            "score": 8,
+            "max_marks": 10,
+            "date": "2026-11-06"
+        })
+        self.store.save_results()
+        inputs = ["TEST_Q1"]
+        with unittest.mock.patch('builtins.input', side_effect=inputs):
+            delete_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertIsNotNone(q)  # 题目还在
 
 if __name__ == "__main__":
     unittest.main()

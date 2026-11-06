@@ -133,16 +133,21 @@ def delete_question(store):
         print("The question bank is empty. Nothing to delete.")
         return
 
-    question_id = get_text("Question ID to delete: ")
+    question_id = input("Question ID to delete: ").strip()
     question = find_question(store.questions, question_id)
     if question is None:
         print(f"  No question with ID '{question_id}' found.")
         return
 
-    print(f"  Found: {question['question_text']}")
-    print(f"  Topic: {question['topic']} | Marks: {question['max_marks']}")
-    confirm = get_text("Type 'YES' to confirm deletion: ").upper()
-    if confirm != "YES":
+    # 检查是否有成绩
+    related = [r for r in store.results if r.get("question_id") == question_id]
+    if related:
+        print(f"Cannot delete: this question has {len(related)} result(s) recorded.")
+        print("Delete or modify those results first.")
+        return
+
+    confirm = input(f"Delete '{question['question_id']}'? (yes/no): ").strip().lower()
+    if confirm != "yes":
         print("Deletion cancelled.")
         return
 
@@ -166,42 +171,58 @@ def edit_question(store):
         print(f"  No question with ID '{question_id}' found.")
         return
 
+    has_results = any(r.get("question_id") == question_id for r in store.results)
+
     print(f"  Current: {question['question_text']}")
     print(f"  Paper: {question['paper_id']} | Topic: {question['topic']} | "
           f"Marks: {question['max_marks']} | Difficulty: {question['difficulty']}")
-    
-    # 题干：回车跳过
-    new_text = input(f"New question text (blank to keep): ")
-    if new_text.strip():
-        question["question_text"] = new_text.strip()
 
-    # 试卷：回车跳过（不用 get_text）
-    new_paper = input(f"New paper (blank to keep '{question['paper_id']}'): ")
-    if new_paper.strip():
-        question["paper_id"] = new_paper.strip()
+    # 题干：回车保持
+    new_text = input("New question text (blank to keep): ").strip()
+    if new_text:
+        question["question_text"] = new_text
 
-    # 主题：回车跳过（不用 get_text）
-    new_topic = input(f"New topic (blank to keep '{question['topic']}'): ")
-    if new_topic.strip():
+    # 试卷：回车保持
+    new_paper = input(f"New paper (blank to keep '{question['paper_id']}'): ").strip()
+    if new_paper:
+        question["paper_id"] = new_paper
+
+    # 主题：回车保持
+    new_topic = input(f"New topic (blank to keep '{question['topic']}'): ").strip()
+    if new_topic:
         question["topic"] = normalise_topic(new_topic, known_topics(store.questions))
 
-    # 分数：输 0 回车保持原值（不用 get_int，避免参数报错）
-    new_marks_str = input(f"New max marks (0 to keep current, current={question['max_marks']}): ")
-    if new_marks_str.strip():
-        try:
-            new_marks = int(new_marks_str)
-            if new_marks > 0:
-                question["max_marks"] = new_marks
-        except ValueError:
-            print("  Invalid number, marks unchanged.")
+    # 满分：有成绩不让改
+    if has_results:
+        print(f"  This question has results, max marks ({question['max_marks']}) cannot be changed.")
+    else:
+        new_marks_str = input(f"New max marks (blank to keep {question['max_marks']}): ").strip()
+        if new_marks_str:
+            try:
+                new_marks = int(new_marks_str)
+                if 1 <= new_marks <= 100:
+                    question["max_marks"] = new_marks
+                else:
+                    print("  Marks must be between 1 and 100, unchanged.")
+            except ValueError:
+                print("  Invalid number, marks unchanged.")
 
-    # 难度：输 0 回车保持原值
-    new_diff = input("New difficulty (1-5, 0 to keep current): ")
-    if new_diff.strip() and new_diff != "0":
-        if new_diff in ["1","2","3","4","5"]:
-            question["difficulty"] = int(new_diff)
-        else:
-            print("  Invalid difficulty, unchanged.")
+    # 难度：用 1/2/3 选 Easy/Medium/Hard，回车保持
+    print("New difficulty (blank to keep current):")
+    print("  1. Easy")
+    print("  2. Medium")
+    print("  3. Hard")
+    diff_input = input("Choose (1-3): ").strip()
+    if diff_input == "1":
+        question["difficulty"] = "Easy"
+    elif diff_input == "2":
+        question["difficulty"] = "Medium"
+    elif diff_input == "3":
+        question["difficulty"] = "Hard"
+    elif diff_input == "":
+        pass  # 保持原值
+    else:
+        print("  Invalid choice, difficulty unchanged.")
 
     try:
         store.save_questions()
@@ -411,13 +432,13 @@ MENU = """
  1. Add an exam question
  2. View the question bank
  3. Search questions
- 4. Delete a question
- 5. Edit a question
- 6. Record a student result
- 7. Analyse performance
- 8. Generate a revision plan
- 9. Generate a practice set
- 10. Import results from CSV
+ 4. Record a student result
+ 5. Analyse performance
+ 6. Generate a revision plan
+ 7. Generate a practice set
+ 8. Import results from CSV
+ 9. Delete a question
+ 10.Edit a question
  0. Exit
 ==================================================="""
 
@@ -425,13 +446,13 @@ ACTIONS = {
     "1": add_question,
     "2": view_question_bank,
     "3": search_question_bank,
-    "4": delete_question,
-    "5": edit_question,
-    "6": record_result,
-    "7": analyse_performance,
-    "8": generate_revision_plan,
-    "9": generate_practice_set,
-    "10": import_results,
+    "4": record_result,
+    "5": analyse_performance,
+    "6": generate_revision_plan,
+    "7": generate_practice_set,
+    "8": import_results,
+    "9": delete_question,
+    "10": edit_question,
 }
 
 
