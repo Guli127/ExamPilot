@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import unittest.mock
 from contextlib import redirect_stdout
 from datetime import date, timedelta
 from unittest.mock import patch
@@ -562,10 +561,9 @@ class EndToEndTests(unittest.TestCase):
 class TestDeleteEdit(unittest.TestCase):
 
     def setUp(self):
-        self.store = DataStore()
-        # 清空已有数据，确保测试独立
-        self.store.questions.clear()
-        self.store.results.clear()
+        # 用临时文件夹，不碰项目里真正的 data/ 数据
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = DataStore(os.path.join(self.tmp.name, "data"))
         # 添加一道测试题目
         self.test_q = {
             "question_id": "TEST_Q1",
@@ -578,12 +576,26 @@ class TestDeleteEdit(unittest.TestCase):
         self.store.questions.append(self.test_q)
         self.store.save_questions()
 
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add_result(self):
+        self.store.results.append({
+            "student_id": "STU001",
+            "question_id": "TEST_Q1",
+            "topic": "Math",
+            "score": 8,
+            "max_marks": 10,
+            "date": "2026-11-06"
+        })
+        self.store.save_results()
+
     def test_edit_valid(self):
         """正常编辑：改题干和难度"""
         from exampilot.app import edit_question
         # 模拟用户输入：QID -> 新题干 -> 回车保持试卷 -> 回车保持主题 -> 回车保持满分 -> 选2 Medium
         inputs = ["TEST_Q1", "What is 2+2?", "", "", "", "2"]
-        with unittest.mock.patch('builtins.input', side_effect=inputs):
+        with patch('builtins.input', side_effect=inputs):
             edit_question(self.store)
         q = find_question(self.store.questions, "TEST_Q1")
         self.assertEqual(q["question_text"], "What is 2+2?")
@@ -593,7 +605,7 @@ class TestDeleteEdit(unittest.TestCase):
         """无效满分输入，应该保持不变"""
         from exampilot.app import edit_question
         inputs = ["TEST_Q1", "", "", "", "-5", ""]  # -5无效，然后回车跳过难度
-        with unittest.mock.patch('builtins.input', side_effect=inputs):
+        with patch('builtins.input', side_effect=inputs):
             edit_question(self.store)
         q = find_question(self.store.questions, "TEST_Q1")
         self.assertEqual(q["max_marks"], 10)
@@ -602,7 +614,7 @@ class TestDeleteEdit(unittest.TestCase):
         """无成绩时正常删除"""
         from exampilot.app import delete_question
         inputs = ["TEST_Q1", "yes"]
-        with unittest.mock.patch('builtins.input', side_effect=inputs):
+        with patch('builtins.input', side_effect=inputs):
             delete_question(self.store)
         q = find_question(self.store.questions, "TEST_Q1")
         self.assertIsNone(q)
@@ -620,10 +632,33 @@ class TestDeleteEdit(unittest.TestCase):
         })
         self.store.save_results()
         inputs = ["TEST_Q1"]
-        with unittest.mock.patch('builtins.input', side_effect=inputs):
+        with patch('builtins.input', side_effect=inputs):
             delete_question(self.store)
         q = find_question(self.store.questions, "TEST_Q1")
         self.assertIsNotNone(q)  # 题目还在
+
+    def test_delete_with_lowercase_id_is_refused_when_results_exist(self):
+        """小写题号也不能绕过“有成绩不能删”的检查"""
+        from exampilot.app import delete_question
+        self.add_result()
+        with patch('builtins.input', side_effect=["test_q1"]):
+            delete_question(self.store)
+        self.assertIsNotNone(find_question(self.store.questions, "TEST_Q1"))
+
+    def test_edit_keeps_topic_and_marks_when_results_exist(self):
+        """有成绩时，Topic 和满分都不能改"""
+        from exampilot.app import edit_question
+        self.add_result()
+        # QID(小写) -> 新题干 -> 回车保持试卷 -> （跳过 Topic 和满分）-> 回车保持难度
+        with patch('builtins.input', side_effect=["test_q1", "New text", "", ""]):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual((q["question_text"], q["topic"], q["max_marks"]), ("New text", "Math", 10))
+
+    def test_tests_do_not_touch_project_data(self):
+        """测试只写临时文件夹"""
+        self.assertTrue(self.store.data_dir.startswith(self.tmp.name))
+
 
 if __name__ == "__main__":
     unittest.main()

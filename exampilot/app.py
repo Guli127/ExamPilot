@@ -127,6 +127,13 @@ def search_question_bank(store):
     print(f"\nQuestions matching {criteria}:\n")
     show_questions(matches)
 
+
+def results_for_question(results, question):
+    """Results recorded for this question (IDs compared case-insensitively)."""
+    target = question["question_id"].lower()
+    return [r for r in results if str(r.get("question_id", "")).lower() == target]
+
+
 def delete_question(store):
     print_header("Delete a question")
     if not store.questions:
@@ -140,7 +147,7 @@ def delete_question(store):
         return
 
     # 检查是否有成绩
-    related = [r for r in store.results if r.get("question_id") == question_id]
+    related = results_for_question(store.results, question)
     if related:
         print(f"Cannot delete: this question has {len(related)} result(s) recorded.")
         print("Delete or modify those results first.")
@@ -159,6 +166,7 @@ def delete_question(store):
         store.questions.append(question)
         print(f"Error saving, restored question: {e}")
 
+
 def edit_question(store):
     print_header("Edit a question")
     if not store.questions:
@@ -171,7 +179,7 @@ def edit_question(store):
         print(f"  No question with ID '{question_id}' found.")
         return
 
-    has_results = any(r.get("question_id") == question_id for r in store.results)
+    has_results = bool(results_for_question(store.results, question))
 
     print(f"  Current: {question['question_text']}")
     print(f"  Paper: {question['paper_id']} | Topic: {question['topic']} | "
@@ -187,10 +195,13 @@ def edit_question(store):
     if new_paper:
         question["paper_id"] = new_paper
 
-    # 主题：回车保持
-    new_topic = input(f"New topic (blank to keep '{question['topic']}'): ").strip()
-    if new_topic:
-        question["topic"] = normalise_topic(new_topic, known_topics(store.questions))
+    # 主题：回车保持；有成绩不让改（成绩里保存了题目的 topic）
+    if has_results:
+        print(f"  This question has results, topic ({question['topic']}) cannot be changed.")
+    else:
+        new_topic = input(f"New topic (blank to keep '{question['topic']}'): ").strip()
+        if new_topic:
+            question["topic"] = normalise_topic(new_topic, known_topics(store.questions))
 
     # 满分：有成绩不让改
     if has_results:
@@ -438,7 +449,7 @@ MENU = """
  7. Generate a practice set
  8. Import results from CSV
  9. Delete a question
- 10.Edit a question
+ 10. Edit a question
  0. Exit
 ==================================================="""
 
