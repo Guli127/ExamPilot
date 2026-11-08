@@ -128,6 +128,119 @@ def search_question_bank(store):
     show_questions(matches)
 
 
+def results_for_question(results, question):
+    """Results recorded for this question (IDs compared case-insensitively)."""
+    target = question["question_id"].lower()
+    return [r for r in results if str(r.get("question_id", "")).lower() == target]
+
+
+def delete_question(store):
+    print_header("Delete a question")
+    if not store.questions:
+        print("The question bank is empty. Nothing to delete.")
+        return
+
+    question_id = input("Question ID to delete: ").strip()
+    question = find_question(store.questions, question_id)
+    if question is None:
+        print(f"  No question with ID '{question_id}' found.")
+        return
+
+    # 检查是否有成绩
+    related = results_for_question(store.results, question)
+    if related:
+        print(f"Cannot delete: this question has {len(related)} result(s) recorded.")
+        print("Delete or modify those results first.")
+        return
+
+    confirm = input(f"Delete '{question['question_id']}'? (yes/no): ").strip().lower()
+    if confirm != "yes":
+        print("Deletion cancelled.")
+        return
+
+    store.questions.remove(question)
+    try:
+        store.save_questions()
+        print(f"Question {question_id} deleted and saved.")
+    except Exception as e:
+        store.questions.append(question)
+        print(f"Error saving, restored question: {e}")
+
+
+def edit_question(store):
+    print_header("Edit a question")
+    if not store.questions:
+        print("The question bank is empty. Nothing to edit.")
+        return
+
+    question_id = input("Question ID to edit: ").strip()
+    question = find_question(store.questions, question_id)
+    if question is None:
+        print(f"  No question with ID '{question_id}' found.")
+        return
+
+    has_results = bool(results_for_question(store.results, question))
+
+    print(f"  Current: {question['question_text']}")
+    print(f"  Paper: {question['paper_id']} | Topic: {question['topic']} | "
+          f"Marks: {question['max_marks']} | Difficulty: {question['difficulty']}")
+
+    # 题干：回车保持
+    new_text = input("New question text (blank to keep): ").strip()
+    if new_text:
+        question["question_text"] = new_text
+
+    # 试卷：回车保持
+    new_paper = input(f"New paper (blank to keep '{question['paper_id']}'): ").strip()
+    if new_paper:
+        question["paper_id"] = new_paper
+
+    # 主题：回车保持；有成绩不让改（成绩里保存了题目的 topic）
+    if has_results:
+        print(f"  This question has results, topic ({question['topic']}) cannot be changed.")
+    else:
+        new_topic = input(f"New topic (blank to keep '{question['topic']}'): ").strip()
+        if new_topic:
+            question["topic"] = normalise_topic(new_topic, known_topics(store.questions))
+
+    # 满分：有成绩不让改
+    if has_results:
+        print(f"  This question has results, max marks ({question['max_marks']}) cannot be changed.")
+    else:
+        new_marks_str = input(f"New max marks (blank to keep {question['max_marks']}): ").strip()
+        if new_marks_str:
+            try:
+                new_marks = int(new_marks_str)
+                if 1 <= new_marks <= 100:
+                    question["max_marks"] = new_marks
+                else:
+                    print("  Marks must be between 1 and 100, unchanged.")
+            except ValueError:
+                print("  Invalid number, marks unchanged.")
+
+    # 难度：用 1/2/3 选 Easy/Medium/Hard，回车保持
+    print("New difficulty (blank to keep current):")
+    print("  1. Easy")
+    print("  2. Medium")
+    print("  3. Hard")
+    diff_input = input("Choose (1-3): ").strip()
+    if diff_input == "1":
+        question["difficulty"] = "Easy"
+    elif diff_input == "2":
+        question["difficulty"] = "Medium"
+    elif diff_input == "3":
+        question["difficulty"] = "Hard"
+    elif diff_input == "":
+        pass  # 保持原值
+    else:
+        print("  Invalid choice, difficulty unchanged.")
+
+    try:
+        store.save_questions()
+        print(f"Question {question_id} updated and saved.")
+    except Exception as e:
+        print(f"Error saving changes: {e}")
+
 # ---------------------------------------------------------------------------
 # 4. Results
 # ---------------------------------------------------------------------------
@@ -335,6 +448,8 @@ MENU = """
  6. Generate a revision plan
  7. Generate a practice set
  8. Import results from CSV
+ 9. Delete a question
+ 10. Edit a question
  0. Exit
 ==================================================="""
 
@@ -347,6 +462,8 @@ ACTIONS = {
     "6": generate_revision_plan,
     "7": generate_practice_set,
     "8": import_results,
+    "9": delete_question,
+    "10": edit_question,
 }
 
 
@@ -361,13 +478,13 @@ def main():
 
     while True:
         print(MENU)
-        choice = input("Choose an option (0-8): ").strip()
+        choice = input("Choose an option (0-10): ").strip()
         if choice == "0":
             print("Goodbye!")
             return 0
         action = ACTIONS.get(choice)
         if action is None:
-            print("Invalid choice. Please enter a number from 0 to 8.")
+            print("Invalid choice. Please enter a number from 0 to 10.")
             continue
         try:
             action(store)

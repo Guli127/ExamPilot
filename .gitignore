@@ -11,3 +11,6 @@ data/*.corrupt
 .idea/
 .DS_Store
 Thumbs.db
+
+# Runtime data created when the app runs
+data/results.json

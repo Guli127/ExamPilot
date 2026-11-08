@@ -21,7 +21,7 @@ sys.path.insert(0, PROJECT_DIR)
 from exampilot import analysis, planning  # noqa: E402
 from exampilot.app import add_and_save, class_status_message, print_class_summary  # noqa: E402
 from exampilot.inputs import confirm, get_choice, get_int, get_text  # noqa: E402
-from exampilot.questions import create_question, search_questions  # noqa: E402
+from exampilot.questions import create_question, find_question, search_questions  # noqa: E402
 from exampilot.results import create_result, import_results_csv  # noqa: E402
 from exampilot.storage import DataStore, StorageError  # noqa: E402
 
@@ -514,7 +514,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_full_session_with_invalid_input_and_restart(self):
         code, out = run_app(self.data_dir, [
-            "9",                                                     # invalid menu choice
+            "99",                                                     # invalid menu choice
             "1", "", "Q1", "", "Define an array.", "4CP0/01 June 2023", "Arrays",  # empty ID and text re-asked
             "abc", "0", "4", "5", "1", "",                           # bad marks, bad difficulty
             "1", "q1", "Q2", "Write a linear search.", "4CP0/01 June 2023", "arrays", "6", "2", "",  # duplicate ID
@@ -557,6 +557,107 @@ class EndToEndTests(unittest.TestCase):
         code, out = run_app(self.data_dir, ["1", "Q1"])
         self.assertEqual(code, 0)
         self.assertNotIn("Traceback", out)
+
+class TestDeleteEdit(unittest.TestCase):
+
+    def setUp(self):
+        # 用临时文件夹，不碰项目里真正的 data/ 数据
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = DataStore(os.path.join(self.tmp.name, "data"))
+        # 添加一道测试题目
+        self.test_q = {
+            "question_id": "TEST_Q1",
+            "question_text": "What is 1+1?",
+            "paper_id": "TestPaper",
+            "topic": "Math",
+            "max_marks": 10,
+            "difficulty": "Easy"
+        }
+        self.store.questions.append(self.test_q)
+        self.store.save_questions()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def add_result(self):
+        self.store.results.append({
+            "student_id": "STU001",
+            "question_id": "TEST_Q1",
+            "topic": "Math",
+            "score": 8,
+            "max_marks": 10,
+            "date": "2026-11-06"
+        })
+        self.store.save_results()
+
+    def test_edit_valid(self):
+        """正常编辑：改题干和难度"""
+        from exampilot.app import edit_question
+        # 模拟用户输入：QID -> 新题干 -> 回车保持试卷 -> 回车保持主题 -> 回车保持满分 -> 选2 Medium
+        inputs = ["TEST_Q1", "What is 2+2?", "", "", "", "2"]
+        with patch('builtins.input', side_effect=inputs):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual(q["question_text"], "What is 2+2?")
+        self.assertEqual(q["difficulty"], "Medium")
+
+    def test_edit_invalid_marks(self):
+        """无效满分输入，应该保持不变"""
+        from exampilot.app import edit_question
+        inputs = ["TEST_Q1", "", "", "", "-5", ""]  # -5无效，然后回车跳过难度
+        with patch('builtins.input', side_effect=inputs):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual(q["max_marks"], 10)
+
+    def test_delete_no_results(self):
+        """无成绩时正常删除"""
+        from exampilot.app import delete_question
+        inputs = ["TEST_Q1", "yes"]
+        with patch('builtins.input', side_effect=inputs):
+            delete_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertIsNone(q)
+
+    def test_delete_has_results_refused(self):
+        """有成绩时拒绝删除"""
+        from exampilot.app import delete_question
+        # 先加一条成绩
+        self.store.results.append({
+            "student_id": "STU001",
+            "question_id": "TEST_Q1",
+            "score": 8,
+            "max_marks": 10,
+            "date": "2026-11-06"
+        })
+        self.store.save_results()
+        inputs = ["TEST_Q1"]
+        with patch('builtins.input', side_effect=inputs):
+            delete_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertIsNotNone(q)  # 题目还在
+
+    def test_delete_with_lowercase_id_is_refused_when_results_exist(self):
+        """小写题号也不能绕过“有成绩不能删”的检查"""
+        from exampilot.app import delete_question
+        self.add_result()
+        with patch('builtins.input', side_effect=["test_q1"]):
+            delete_question(self.store)
+        self.assertIsNotNone(find_question(self.store.questions, "TEST_Q1"))
+
+    def test_edit_keeps_topic_and_marks_when_results_exist(self):
+        """有成绩时，Topic 和满分都不能改"""
+        from exampilot.app import edit_question
+        self.add_result()
+        # QID(小写) -> 新题干 -> 回车保持试卷 -> （跳过 Topic 和满分）-> 回车保持难度
+        with patch('builtins.input', side_effect=["test_q1", "New text", "", ""]):
+            edit_question(self.store)
+        q = find_question(self.store.questions, "TEST_Q1")
+        self.assertEqual((q["question_text"], q["topic"], q["max_marks"]), ("New text", "Math", 10))
+
+    def test_tests_do_not_touch_project_data(self):
+        """测试只写临时文件夹"""
+        self.assertTrue(self.store.data_dir.startswith(self.tmp.name))
 
 
 if __name__ == "__main__":
