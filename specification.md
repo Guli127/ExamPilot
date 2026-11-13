@@ -5,6 +5,7 @@
 | 1.0 | 2026-10-02 | First version |
 | 1.1 | 2026-10-28 | Latest-attempt scoring, class weak-student count, revised question ranking, IGCSE 4CP0 demo question bank |
 | 1.2 | 2026-10-29 | Clarified storage error handling and added input and storage evaluation cases |
+| 1.3 | 2026-11-12 | CSV import of results, optional result dates, whole-number scores, edit and delete questions |
 
 ## 1. Introduction
 
@@ -43,6 +44,8 @@ The first version of ExamPilot shall include:
 * Weak-topic identification
 * Revision plan generation
 * Practice set generation
+* Importing student results from a CSV file
+* Editing and deleting questions
 * Revision plans and practice sets can be saved as text files.
 * Local data storage
 * Input validation and error handling
@@ -123,7 +126,10 @@ Each result shall contain:
 
 The Question ID shall correspond to an existing question in the question bank.
 
-The score shall be a non-negative number and shall not be greater than the maximum marks.
+The score shall be a whole number between 0 and the maximum marks.
+
+The teacher may enter a date in YYYY-MM-DD format. If no date is entered, today's date shall be used. A date later than today shall be rejected.
+
 
 The system shall reject results that refer to a non-existent Question ID.
 
@@ -208,6 +214,28 @@ The generated practice set shall display the Question ID, question text, topic, 
 
 If no matching questions are available, the system shall display a clear message.
 
+### FR-09 Import Results from CSV
+
+The system shall allow the teacher to import student results from a CSV file with the header:
+
+student_id,question_id,score,date
+
+Each row shall be checked with the same rules as FR-04. A row with an empty date shall use today's date.
+
+Invalid rows shall be skipped. After the import, the system shall show how many results were imported and, for each skipped row, the row number and the reason.
+
+A missing file, a wrong header, or a file that is not saved as CSV UTF-8 shall produce a clear message, and no results shall be imported.
+
+### FR-10 Edit and Delete Questions
+
+The system shall allow the teacher to edit an existing question. Pressing Enter shall keep the current value of a field. Difficulty shall be chosen from Easy, Medium and Hard. An invalid value shall be rejected with a message, and the field shall keep its current value.
+
+If a question already has student results, its topic and maximum marks shall not be changed, because each result stores a copy of them.
+
+The system shall allow the teacher to delete a question after confirmation. A question that has student results shall not be deleted; the system shall show how many results it has.
+
+Question IDs shall be matched without regard to upper or lower case.
+
 ## 6. Data Requirements
 
 ### 6.1 Question Data
@@ -234,7 +262,7 @@ Each student result shall contain:
 * `topic` – the topic of the question
 * `score` – the marks achieved by the student
 * `max_marks` – the maximum marks for the question
-* `date` – the date on which the result was recorded
+* `date` – the date of the result, in YYYY-MM-DD format, not later than today
 
 Every `question_id` stored in a student result shall correspond to an existing question in the question bank.
 
@@ -305,6 +333,11 @@ The system shall:
 * Reject scores below zero.
 * Reject scores greater than the maximum marks.
 * Reject results linked to a Question ID that does not exist.
+* Reject scores that are not whole numbers.
+* Reject dates that are not in YYYY-MM-DD format or are later than today.
+* Skip invalid rows in a CSV import, report each one with a reason, and import the valid rows.
+* Report a CSV file that is missing, has a wrong header, or is not saved as CSV UTF-8.
+* Refuse to delete a question, or change its topic or maximum marks, when it has student results.
 * Display a clear error message when no search results are found.
 * Display a clear message when no suitable practice questions are available.
 * Handle missing data files by creating them when necessary.
@@ -335,6 +368,11 @@ The following cases shall be tested:
 | A topic has a percentage below 60%            | The topic is identified as weak                                        |
 | Generate a practice set                       | The requested number of suitable questions is displayed when available |
 | Restart the application                       | Previously saved data is still available                               |
+| Import a CSV file with some invalid rows      | Valid rows are imported; invalid rows are listed with a reason          |
+| Import a CSV file not saved as UTF-8          | A clear message asks the teacher to save it as CSV UTF-8                |
+| Enter a result date later than today          | The date is rejected                                                    |
+| Edit a question                               | Valid changes are saved; invalid values are rejected                    |
+| Delete a question that has student results    | The deletion is refused and the number of results is shown              |
 | Enter invalid numeric input or an out-of-range value | The system explains the problem and requests valid input again |
 | Enter an invalid menu choice or confirmation response | The system rejects the response and requests a valid choice |
 | Load incomplete or invalid records            | Invalid records are ignored and a warning is displayed                 |
