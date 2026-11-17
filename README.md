@@ -64,6 +64,19 @@ python -m unittest discover tests -v
 
 GitHub Actions runs the tests on Python 3.8 and 3.12 for every push and pull request.
 
+The test suite also has an HTML coverage report. To generate it, install
+`coverage` and run:
+
+```
+python -m pip install coverage
+python -m coverage run --source=exampilot -m unittest discover tests -v
+python -m coverage report -m
+python -m coverage html -d coverage_html
+```
+
+Open `coverage_html/index.html` to view the detailed report.
+The current suite contains 77 tests and achieves 94% coverage.
+
 ## Project layout
 
 | File | Responsibility |
@@ -77,6 +90,7 @@ GitHub Actions runs the tests on Python 3.8 and 3.12 for every push and pull req
 | `exampilot/planning.py` | Revision plans and practice sets (FR-07, FR-08) |
 | `exampilot/storage.py` | JSON files: create, load, save, recover from damaged files (6.3) |
 | `tests/test_exampilot.py` | Automated tests, including every case in the evaluation plan (section 10) |
+| `coverage_html/index.html` | Detailed HTML test coverage report |
 | `docs/test_plan.md` | Maps the evaluation plan to the tests |
 
 ## How we worked

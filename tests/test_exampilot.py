@@ -18,7 +18,7 @@ from unittest.mock import patch
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
-from exampilot import analysis, planning  # noqa: E402
+from exampilot import analysis, app, planning  # noqa: E402
 from exampilot.app import add_and_save, class_status_message, print_class_summary  # noqa: E402
 from exampilot.inputs import confirm, get_choice, get_int, get_text  # noqa: E402
 from exampilot.questions import create_question, find_question, search_questions  # noqa: E402
@@ -68,6 +68,10 @@ class QuestionTests(unittest.TestCase):
             create_question([], "  ", "text", "P1", "Arrays", 3, "Easy")
         with self.assertRaisesRegex(ValueError, "Question text"):
             create_question([], "Q9", "", "P1", "Arrays", 3, "Easy")
+        with self.assertRaisesRegex(ValueError, "Paper ID"):
+            create_question([], "Q9", "text", "", "Arrays", 3, "Easy")
+        with self.assertRaisesRegex(ValueError, "Topic"):
+            create_question([], "Q9", "text", "P1", "", 3, "Easy")
 
     def test_invalid_difficulty_and_marks_rejected(self):
         with self.assertRaisesRegex(ValueError, "Difficulty"):
@@ -155,6 +159,164 @@ class AddAndSaveTests(unittest.TestCase):
         self.assertEqual(records, [])
         self.assertIn("disk full", output.getvalue())
         self.assertIn("Nothing was saved", output.getvalue())
+
+
+class AppHandlerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = DataStore(self.tmp.name)
+        self.store.questions.extend(sample_questions())
+        self.store.save_questions()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_question_bank_and_search_handlers(self):
+        with patch("builtins.print"):
+            app.view_question_bank(self.store)
+        with patch("builtins.input", side_effect=["1", "Arrays"]), patch("builtins.print"):
+            app.search_question_bank(self.store)
+        with patch("builtins.input", side_effect=["2", "Medium"]), patch("builtins.print"):
+            app.search_question_bank(self.store)
+        with patch("builtins.input", side_effect=["3", "Arrays", "Easy"]), patch("builtins.print"):
+            app.search_question_bank(self.store)
+
+    def test_add_and_record_result_handlers(self):
+        add_inputs = ["Q6", "Explain binary.", "P2", "Data Representation", "3", "1"]
+        with patch("builtins.input", side_effect=add_inputs), patch("builtins.print"):
+            app.add_question(self.store)
+        self.assertIsNotNone(find_question(self.store.questions, "Q6"))
+
+        result_inputs = ["S001", "Q6", "2", "2026/10/01", "2026-10-01"]
+        with patch("builtins.input", side_effect=result_inputs), patch("builtins.print"):
+            app.record_result(self.store)
+        self.assertEqual(self.store.results[0]["date"], "2026-10-01")
+
+    def test_import_results_handler_and_save_failure(self):
+        csv_path = os.path.join(self.tmp.name, "results.csv")
+        with open(csv_path, "w", encoding="utf-8", newline="") as csv_file:
+            csv_file.write("student_id,question_id,score,date\nS001,Q1,2,2026-10-01\n")
+
+        with patch("builtins.input", return_value=csv_path), patch("builtins.print"):
+            app.import_results(self.store)
+        self.assertEqual(len(self.store.results), 1)
+
+        self.store.results.clear()
+        with patch("exampilot.app.import_results_csv", return_value=(1, [])), \
+                patch.object(self.store, "save_results", side_effect=StorageError("disk full")), \
+                patch("builtins.input", return_value=csv_path), patch("builtins.print"):
+            app.import_results(self.store)
+        self.assertEqual(self.store.results, [])
+
+    def test_delete_question_handler_branches(self):
+        with patch("builtins.input", return_value="missing"), patch("builtins.print"):
+            app.delete_question(self.store)
+        with patch("builtins.input", return_value="Q1"), patch("builtins.print"):
+            app.delete_question(self.store)
+
+        self.store.results.append(create_result(self.store.questions, "S001", "Q2", 1))
+        with patch("builtins.input", return_value="Q2"), patch("builtins.print"):
+            app.delete_question(self.store)
+
+        with patch("builtins.input", side_effect=["Q3", "no"]), patch("builtins.print"):
+            app.delete_question(self.store)
+        with patch("builtins.input", side_effect=["Q3", "yes"]), patch("builtins.print"):
+            app.delete_question(self.store)
+        self.assertIsNone(find_question(self.store.questions, "Q3"))
+
+    def test_edit_question_handler_with_and_without_results(self):
+        with patch("builtins.input", side_effect=["missing"]), patch("builtins.print"):
+            app.edit_question(self.store)
+
+        with patch("builtins.input", side_effect=[
+                "Q4", "Updated text", "P3", "Networks 2", "7", "3"]), \
+                patch("builtins.print"):
+            app.edit_question(self.store)
+        edited = find_question(self.store.questions, "Q4")
+        self.assertEqual((edited["question_text"], edited["max_marks"], edited["difficulty"]),
+                         ("Updated text", 7, "Hard"))
+
+        self.store.results.append(create_result(self.store.questions, "S001", "Q4", 2))
+        with patch("builtins.input", side_effect=["Q4", "", "", "2"]), patch("builtins.print"):
+            app.edit_question(self.store)
+
+    def test_analysis_revision_and_practice_handlers(self):
+        self.store.results.append(create_result(self.store.questions, "S001", "Q1", 1))
+        with patch("builtins.input", side_effect=["1", "S001"]), patch("builtins.print"):
+            app.analyse_performance(self.store)
+        with patch("builtins.input", side_effect=["2"]), patch("builtins.print"):
+            app.analyse_performance(self.store)
+        with patch("builtins.input", side_effect=["S001", "n"]), patch("builtins.print"):
+            app.generate_revision_plan(self.store)
+
+        practice_inputs = ["S001", "Arrays", "Any difficulty", "2"]
+        with patch("builtins.input", side_effect=practice_inputs), \
+                patch("exampilot.app.confirm", return_value=False), \
+                patch("builtins.print"):
+            app.generate_practice_set(self.store)
+
+    def test_main_and_run_error_paths(self):
+        with patch("exampilot.app.DataStore", side_effect=StorageError("unavailable")), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 1)
+        with patch("exampilot.app.main", side_effect=EOFError), patch("builtins.print"):
+            self.assertEqual(app.run(), 0)
+
+    def test_empty_handlers_and_missing_student_paths(self):
+        empty = DataStore(os.path.join(self.tmp.name, "empty"))
+        with patch("builtins.print"):
+            app.view_question_bank(empty)
+            app.search_question_bank(empty)
+            app.record_result(empty)
+            app.analyse_performance(empty)
+            app.generate_revision_plan(empty)
+            app.generate_practice_set(empty)
+
+        with patch("builtins.input", return_value="NOBODY"), patch("builtins.print"):
+            self.assertIsNone(app.choose_student(self.store.results))
+            app.generate_revision_plan(self.store)
+
+    def test_save_and_add_error_paths(self):
+        with patch("exampilot.app.confirm", return_value=True), \
+                patch.object(self.store, "save_text", side_effect=StorageError("disk full")), \
+                patch("builtins.print"):
+            app.offer_to_save(self.store, "plan.txt", ["line"])
+
+        with patch("exampilot.app.confirm", return_value=False), \
+                patch("builtins.print"):
+            app.offer_to_save(self.store, "plan.txt", ["line"])
+
+        with patch.object(self.store, "save_questions", side_effect=StorageError("disk full")), \
+                patch("builtins.input", side_effect=["Q7", "Text", "P1", "Arrays", "2", "1"]), \
+                patch("builtins.print"):
+            app.add_question(self.store)
+        self.assertIsNone(find_question(self.store.questions, "Q7"))
+
+    def test_delete_and_edit_restore_or_validation_errors(self):
+        with patch.object(self.store, "save_questions", side_effect=OSError("read-only")), \
+                patch("builtins.input", side_effect=["Q1", "yes"]), patch("builtins.print"):
+            app.delete_question(self.store)
+        self.assertIsNotNone(find_question(self.store.questions, "Q1"))
+
+        with patch("builtins.input", side_effect=["Q2", "Text", "P2", "bad", "0", "9"]), \
+                patch("builtins.print"):
+            app.edit_question(self.store)
+        question = find_question(self.store.questions, "Q2")
+        self.assertEqual(question["max_marks"], 6)
+
+    def test_main_handles_action_exception_and_keyboard_interrupt(self):
+        def broken(_store):
+            raise RuntimeError("broken")
+
+        with patch.dict(app.ACTIONS, {"x": broken}), \
+                patch("builtins.input", side_effect=["x", "", "0"]), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 0)
+
+        with patch.dict(app.ACTIONS, {"x": lambda _store: (_ for _ in ()).throw(KeyboardInterrupt)}), \
+                patch("builtins.input", side_effect=["x", "", "0"]), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 0)
 
 
 class ResultTests(unittest.TestCase):
@@ -426,6 +588,15 @@ class PracticeSetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             planning.build_practice_set(self.bank, "Arrays", None, 0)
 
+    def test_practice_format_and_unknown_preferred_level(self):
+        chosen = [self.bank[0]]
+        lines = planning.format_practice_set(
+            chosen, "Arrays", None, date(2026, 10, 2), "S001", {"q1"}
+        )
+        self.assertIn("(already attempted)", "\n".join(lines))
+        ranked = planning.rank_for_student(self.bank, set(), "Unknown")
+        self.assertEqual(len(ranked), len(self.bank))
+
 
 class StorageTests(unittest.TestCase):
     def setUp(self):
@@ -500,6 +671,30 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(os.path.dirname(os.path.abspath(saved_path)), os.path.abspath(self.data_dir))
         with open(saved_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), "First line\nSecond line\n")
+
+    def test_storage_reports_creation_and_save_errors(self):
+        blocked = os.path.join(self.tmp.name, "blocked")
+        with open(blocked, "w", encoding="utf-8") as f:
+            f.write("not a directory")
+        with self.assertRaises(StorageError):
+            DataStore(blocked)
+
+        store = DataStore(self.data_dir)
+        store.data_dir = blocked
+        with self.assertRaises(StorageError):
+            store.save_text("output.txt", ["line"])
+
+    def test_csv_import_reports_header_and_file_errors(self):
+        bad_header = os.path.join(self.tmp.name, "bad.csv")
+        with open(bad_header, "w", encoding="utf-8") as f:
+            f.write("wrong,header\n")
+        count, warnings = import_results_csv(sample_questions(), [], bad_header)
+        self.assertEqual(count, 0)
+        self.assertIn("CSV header must be", warnings[0])
+
+        count, warnings = import_results_csv(sample_questions(), [], os.path.join(self.tmp.name, "missing.csv"))
+        self.assertEqual(count, 0)
+        self.assertIn("could not read CSV file", warnings[0])
 
 
 class EndToEndTests(unittest.TestCase):
