@@ -1,4 +1,4 @@
-﻿# ExamPilot
+# ExamPilot
 
 A command-line tool for A-Level / IGCSE Computer Science teachers to manage past exam
 questions, record student results, find weak topics, and generate revision plans and

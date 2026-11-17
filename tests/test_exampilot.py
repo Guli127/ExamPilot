@@ -1,4 +1,4 @@
-﻿"""Tests for ExamPilot, following the evaluation plan in specification.md section 10.
+"""Tests for ExamPilot, following the evaluation plan in specification.md section 10.
 
 Run from the project folder:  python -m unittest discover tests -v
 """
