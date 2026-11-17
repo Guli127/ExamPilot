@@ -11,14 +11,15 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from unittest.mock import patch
 
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_DIR)
 
-from exampilot import analysis, planning  # noqa: E402
+from exampilot import analysis, app, inputs, planning  # noqa: E402
 from exampilot.questions import create_question, search_questions  # noqa: E402
 from exampilot.results import create_result  # noqa: E402
-from exampilot.storage import DataStore  # noqa: E402
+from exampilot.storage import DataStore, StorageError  # noqa: E402
 
 
 def sample_questions():
@@ -164,6 +165,14 @@ class AnalysisTests(unittest.TestCase):
     def test_revision_plan_unknown_student(self):
         self.assertIsNone(planning.build_revision_plan(self.bank, self.results, "NOBODY"))
 
+    def test_revision_difficulty_and_priority_boundaries(self):
+        self.assertEqual(planning.suggested_difficulty(39.9), "Easy")
+        self.assertEqual(planning.suggested_difficulty(40), "Medium")
+        self.assertEqual(planning.suggested_difficulty(59.9), "Medium")
+        self.assertEqual(planning.suggested_difficulty(60), "Hard")
+        self.assertEqual(planning.priority(39.9), "HIGH")
+        self.assertEqual(planning.priority(40), "MEDIUM")
+
 
 class PracticeSetTests(unittest.TestCase):
     def setUp(self):
@@ -234,6 +243,122 @@ class StorageTests(unittest.TestCase):
         store = DataStore(self.data_dir)
         self.assertEqual(len(store.questions), 1)
         self.assertTrue(store.warnings)
+
+
+class InputTests(unittest.TestCase):
+    def test_text_and_optional_text(self):
+        with patch("builtins.input", side_effect=["  answer  ", "  optional  "]):
+            self.assertEqual(inputs.get_text("Text: "), "answer")
+            self.assertEqual(inputs.get_optional_text("Optional: "), "optional")
+
+    def test_text_rejects_empty_value(self):
+        with patch("builtins.input", side_effect=["", "  ", "value"]), patch("builtins.print") as output:
+            self.assertEqual(inputs.get_text("Text: "), "value")
+        self.assertEqual(output.call_count, 2)
+
+    def test_integer_retries_until_in_range(self):
+        with patch("builtins.input", side_effect=["x", "0", "11", "5"]), patch("builtins.print") as output:
+            self.assertEqual(inputs.get_int("Number: ", 1, 10), 5)
+        self.assertEqual(output.call_count, 3)
+
+    def test_choice_accepts_number_and_name(self):
+        with patch("builtins.input", side_effect=["0", "2"]):
+            with patch("builtins.print"):
+                self.assertEqual(inputs.get_choice("Choice: ", ["Easy", "Hard"]), "Hard")
+        with patch("builtins.input", side_effect=["medium"]):
+            with patch("builtins.print"):
+                self.assertEqual(inputs.get_choice("Choice: ", ["Easy", "Medium"]), "Medium")
+
+    def test_confirm_accepts_yes_no_and_retries(self):
+        with patch("builtins.input", side_effect=["maybe", "yes", "no"]), patch("builtins.print") as output:
+            self.assertTrue(inputs.confirm("Continue?"))
+            self.assertFalse(inputs.confirm("Continue?"))
+        self.assertEqual(output.call_count, 1)
+
+
+class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = DataStore(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_empty_store_handlers(self):
+        with patch("builtins.print"):
+            app.view_question_bank(self.store)
+            app.search_question_bank(self.store)
+            app.record_result(self.store)
+            app.analyse_performance(self.store)
+            app.generate_revision_plan(self.store)
+            app.generate_practice_set(self.store)
+
+    def test_main_menu_covers_handlers_and_persistence(self):
+        values = [
+            "1", "Q1", "Define an array.", "P1", "Arrays", "4", "1", "",
+            "2", "",
+            "3", "2", "1", "",
+            "3", "3", "Arrays", "2", "",
+            "4", "S001", "Q1", "3", "",
+            "5", "1", "S001", "",
+            "5", "2", "",
+            "6", "S001", "n", "",
+            "7", "S001", "1", "4", "1", "n", "",
+            "0",
+        ]
+        with patch.dict(os.environ, {"EXAMPILOT_DATA_DIR": self.tmp.name}), \
+                patch("builtins.input", side_effect=values), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 0)
+        self.assertEqual(len(DataStore(self.tmp.name).questions), 1)
+
+    def test_save_helpers_cover_success_and_failure(self):
+        records = []
+        record = {"question_id": "Q1"}
+        self.assertTrue(app.add_and_save(records, record, lambda: None))
+        self.assertEqual(records, [record])
+
+        def fail_save():
+            raise StorageError("disk full")
+
+        with patch("builtins.print"):
+            self.assertFalse(app.add_and_save(records, {"question_id": "Q2"}, fail_save))
+        self.assertEqual(len(records), 1)
+
+        with patch("exampilot.app.confirm", return_value=True), \
+                patch.object(self.store, "save_text", return_value="saved.txt"), \
+                patch("builtins.print") as output:
+            app.offer_to_save(self.store, "plan.txt", ["line"])
+        self.assertIn("Saved to saved.txt", output.call_args[0][0])
+
+        with patch("exampilot.app.confirm", return_value=True), \
+                patch.object(self.store, "save_text", side_effect=StorageError("disk full")), \
+                patch("builtins.print"):
+            app.offer_to_save(self.store, "plan.txt", ["line"])
+
+    def test_main_handles_invalid_action(self):
+        with patch.dict(os.environ, {"EXAMPILOT_DATA_DIR": self.tmp.name}), \
+                patch("builtins.input", side_effect=["9", "2", "", "0"]), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 0)
+
+    def test_main_reports_storage_and_action_errors(self):
+        with patch("exampilot.app.DataStore", side_effect=StorageError("cannot open")), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 1)
+
+        def broken_action(_store):
+            raise RuntimeError("broken action")
+
+        with patch.dict(app.ACTIONS, {"x": broken_action}), \
+                patch.dict(os.environ, {"EXAMPILOT_DATA_DIR": self.tmp.name}), \
+                patch("builtins.input", side_effect=["x", "", "0"]), \
+                patch("builtins.print"):
+            self.assertEqual(app.main(), 0)
+
+    def test_run_handles_end_of_input(self):
+        with patch("exampilot.app.main", side_effect=EOFError), patch("builtins.print"):
+            self.assertEqual(app.run(), 0)
 
 
 class EndToEndTests(unittest.TestCase):
