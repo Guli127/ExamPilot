@@ -1,6 +1,6 @@
 # Test Plan
 
-This plan maps every functional test case in [section 10 of the specification](../specification.md#10-evaluation-plan) to the automated tests that verify it.
+This plan maps every functional test case in [section 10 of the specification](../specification.md#10-evaluation-plan) to the automated tests that verify it. The edge and error cases are listed in a separate table below so that each specification case can be traced to explicit evidence.
 
 ## Functional evaluation cases
 
@@ -26,6 +26,20 @@ This plan maps every functional test case in [section 10 of the specification](.
 | Generate a practice set | `PracticeSetTests.test_returns_requested_number_when_available`; `PracticeSetTests.test_never_exceeds_available`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | The requested number of suitable questions is displayed when available. | **PASS** — the unit test returns the requested two matching questions; when fewer are available, tests confirm the set is capped at the available count and the end-to-end test confirms the shortage message is shown. |
 | Restart the application | `StorageTests.test_data_survives_restart`; `EndToEndTests.test_full_session_with_invalid_input_and_restart` | Previously saved data is still available after restart. | **PASS** — reopening the data store preserves questions and results; restarting the application displays the saved questions. |
 
+## Section 10 edge and error cases
+
+These cases are listed separately because they test invalid input, file recovery, and save-failure behaviour rather than the main teacher workflow.
+
+| Evaluation case | Test(s) | Expected result | Actual result |
+| --- | --- | --- | --- |
+| Import a CSV file not saved as UTF-8 | `ResultTests.test_csv_import_reports_non_utf8_file` | A clear UTF-8 message is shown and no results are imported. | **PASS** — the importer reports that the file must be saved as CSV UTF-8. |
+| Enter invalid numeric input or an out-of-range value | `InputTests.test_get_int_reprompts_for_non_integer_and_out_of_range_values`; `ResultTests.test_score_above_max_rejected`; `PracticeSetTests.test_invalid_count_rejected` | The invalid value is rejected and the user is asked for a valid value again. | **PASS** — integer, score, and practice-set range checks are covered. |
+| Enter an invalid menu choice or confirmation response | `InputTests.test_get_choice_accepts_case_insensitive_name_after_invalid_choice`; `InputTests.test_confirm_reprompts_until_yes_or_no` | The invalid response is rejected and the user is prompted again. | **PASS** — menu choices and confirmation responses are re-prompted safely. |
+| Load incomplete or invalid records | `StorageTests.test_incomplete_records_ignored`; `StorageTests.test_invalid_result_dates_are_ignored`; `StorageTests.test_records_with_boolean_numeric_fields_are_ignored`; `StorageTests.test_future_result_records_are_ignored`; `StorageTests.test_invalid_question_semantics_are_ignored`; `StorageTests.test_non_integer_result_records_are_ignored`; `StorageTests.test_result_out_of_range_records_are_ignored`; `StorageTests.test_result_for_missing_question_is_ignored`; `StorageTests.test_result_question_metadata_mismatch_is_ignored`; `StorageTests.test_duplicate_question_ids_are_handled` | Invalid records are ignored and a warning is displayed. | **PASS** — incomplete records, invalid dates, future dates, invalid question fields, non-integer or out-of-range scores, unknown Question IDs, inconsistent question metadata, and duplicate IDs are ignored with warnings. |
+| Load a damaged JSON data file | `StorageTests.test_corrupt_file_is_set_aside` | The damaged file is preserved as a backup, an empty replacement is created, and a warning is displayed. | **PASS** — the file is renamed with `.corrupt` and the store starts with no records from it. |
+| Fail to save a newly added record | `AddAndSaveTests.test_failed_save_rolls_back_record`; `AppHandlerTests.test_import_results_handler_and_save_failure` | An error is displayed and the unsaved record is removed from memory. | **PASS** — failed saves do not leave an extra in-memory question or result. |
+| Save a generated text file with an unsafe filename | `StorageTests.test_save_text_sanitizes_filename_and_writes_lines` | The generated file remains inside the application data folder. | **PASS** — unsafe characters are replaced before the file is written. |
+
 ## Additional evaluation criteria
 
 Section 10 also names broader criteria that are not separate functional test cases.
@@ -40,12 +54,13 @@ Section 10 also names broader criteria that are not separate functional test cas
 
 ## Verification record
 
-Run with `python -m unittest discover tests -v`.
+Run locally with `python -m unittest discover tests -v`. GitHub Actions runs the same suite with coverage and fails when total coverage is below 94%.
 
 | Date | Python | Result |
 | --- | --- | --- |
 | 2026-10-22 | 3.13.5 | **PASS** — 31 tests ran successfully. |
 | 2026-10-29 | 3.14.8 | **PASS** — 50 tests ran successfully. |
 | 2026-11-17 | 3.13.5 | **PASS** — 77 tests ran successfully. |
+| 2026-11-18 | 3.14.5 | **PASS** — 84 tests ran successfully with 94% coverage. |
 
 As new feature pull requests arrive, add rows for their new features to the functional evaluation cases table, including the relevant tests and their expected and actual results.

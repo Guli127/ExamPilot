@@ -661,7 +661,141 @@ class StorageTests(unittest.TestCase):
         store = DataStore(self.data_dir)
 
         self.assertEqual([record["question_id"] for record in store.questions], ["Q2"])
-        self.assertTrue(any("1 incomplete record" in warning for warning in store.warnings))
+        self.assertTrue(any("1 invalid or incomplete record" in warning
+                            for warning in store.warnings))
+
+    def test_future_result_records_are_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        future = (date.today() + timedelta(days=1)).isoformat()
+        result = {
+            "student_id": "S001", "question_id": question["question_id"],
+            "topic": question["topic"], "score": 1,
+            "max_marks": question["max_marks"], "date": future,
+        }
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([result], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual(store.results, [])
+        self.assertTrue(store.warnings)
+
+    def test_invalid_question_semantics_are_ignored(self):
+        os.makedirs(self.data_dir)
+        valid = sample_questions()[0]
+        bad_difficulty = dict(sample_questions()[1])
+        bad_difficulty["difficulty"] = "Invalid"
+        bad_marks = dict(sample_questions()[2])
+        bad_marks["max_marks"] = 0
+        blank_topic = dict(sample_questions()[3])
+        blank_topic["topic"] = "  "
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([valid, bad_difficulty, bad_marks, blank_topic], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual([record["question_id"] for record in store.questions], ["Q1"])
+        self.assertTrue(any("3 invalid or incomplete record" in warning
+                            for warning in store.warnings))
+
+    def test_non_integer_result_records_are_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        valid = {
+            "student_id": "S001", "question_id": "Q1", "topic": "Arrays",
+            "score": 1, "max_marks": 4, "date": date.today().isoformat(),
+        }
+        decimal_score = dict(valid)
+        decimal_score["score"] = 1.5
+        decimal_marks = dict(valid)
+        decimal_marks["max_marks"] = 4.0
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([valid, decimal_score, decimal_marks], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual(store.results, [valid])
+        self.assertTrue(any("2 invalid or incomplete record" in warning
+                            for warning in store.warnings))
+
+    def test_result_out_of_range_records_are_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        too_high = {
+            "student_id": "S001", "question_id": "Q1", "topic": "Arrays",
+            "score": 5, "max_marks": 4, "date": date.today().isoformat(),
+        }
+        negative = dict(too_high)
+        negative["score"] = -1
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([too_high, negative], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual(store.results, [])
+        self.assertTrue(any("2 invalid or incomplete record" in warning
+                            for warning in store.warnings))
+
+    def test_result_for_missing_question_is_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        result = {
+            "student_id": "S001", "question_id": "Q99", "topic": "Arrays",
+            "score": 1, "max_marks": 4, "date": date.today().isoformat(),
+        }
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([result], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual(store.results, [])
+        self.assertTrue(store.warnings)
+
+    def test_result_question_metadata_mismatch_is_ignored(self):
+        os.makedirs(self.data_dir)
+        question = sample_questions()[0]
+        wrong_topic = {
+            "student_id": "S001", "question_id": "Q1", "topic": "Networks",
+            "score": 1, "max_marks": 4, "date": date.today().isoformat(),
+        }
+        wrong_marks = dict(wrong_topic)
+        wrong_marks["topic"] = "Arrays"
+        wrong_marks["max_marks"] = 6
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([question], f)
+        with open(os.path.join(self.data_dir, "results.json"), "w", encoding="utf-8") as f:
+            json.dump([wrong_topic, wrong_marks], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual(store.results, [])
+        self.assertTrue(any("2 invalid or incomplete record" in warning
+                            for warning in store.warnings))
+
+    def test_duplicate_question_ids_are_handled(self):
+        os.makedirs(self.data_dir)
+        first = sample_questions()[0]
+        duplicate = dict(first)
+        duplicate["question_id"] = "q1"
+        duplicate["question_text"] = "This duplicate should be ignored."
+        second = sample_questions()[1]
+        with open(os.path.join(self.data_dir, "questions.json"), "w", encoding="utf-8") as f:
+            json.dump([first, duplicate, second], f)
+
+        store = DataStore(self.data_dir)
+
+        self.assertEqual([record["question_id"] for record in store.questions], ["Q1", "Q2"])
+        self.assertEqual(store.questions[0]["question_text"], first["question_text"])
+        self.assertTrue(store.warnings)
 
     def test_save_text_sanitizes_filename_and_writes_lines(self):
         store = DataStore(self.data_dir)
