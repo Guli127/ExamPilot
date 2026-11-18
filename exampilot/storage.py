@@ -5,6 +5,8 @@ import os
 import re
 from datetime import date
 
+from .questions import DIFFICULTIES
+
 PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DATA_DIR = os.path.join(PROJECT_DIR, "data")
 
@@ -38,7 +40,7 @@ def is_valid_record(record, required_fields):
     for field in NUMBER_FIELDS:
         if field in record:
             value = record[field]
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+            if type(value) is not int:
                 return False
     if "date" in record:
         value = record["date"]
@@ -52,6 +54,52 @@ def is_valid_record(record, required_fields):
     return True
 
 
+def _is_non_empty_text(value):
+    return type(value) is str and bool(value.strip())
+
+
+def is_valid_question_record(record):
+    """Return whether a loaded question satisfies the question data rules."""
+    if not is_valid_record(record, QUESTION_FIELDS):
+        return False
+
+    text_fields = ("question_id", "question_text", "paper_id", "topic")
+    return (
+        all(_is_non_empty_text(record[field]) for field in text_fields)
+        and record["max_marks"] >= 1
+        and record["difficulty"] in DIFFICULTIES
+    )
+
+
+def is_valid_result_record(record, questions):
+    """Return whether a loaded result satisfies result and question-link rules."""
+    if not is_valid_record(record, RESULT_FIELDS):
+        return False
+
+    text_fields = ("student_id", "question_id", "topic")
+    if not all(_is_non_empty_text(record[field]) for field in text_fields):
+        return False
+    if record["max_marks"] < 1:
+        return False
+    if record["score"] < 0 or record["score"] > record["max_marks"]:
+        return False
+    if date.fromisoformat(record["date"]) > date.today():
+        return False
+
+    question_map = {
+        question["question_id"].strip().casefold(): question
+        for question in questions
+    }
+    question = question_map.get(record["question_id"].strip().casefold())
+    if question is None:
+        return False
+
+    return (
+        record["topic"] == question["topic"]
+        and record["max_marks"] == question["max_marks"]
+    )
+
+
 class DataStore:
     """Holds questions and results in memory and saves them to JSON files."""
 
@@ -61,8 +109,15 @@ class DataStore:
         self.results_path = os.path.join(self.data_dir, "results.json")
         self.warnings = []
         self._ensure_files()
-        self.questions = self._load(self.questions_path, QUESTION_FIELDS)
-        self.results = self._load(self.results_path, RESULT_FIELDS)
+        self.questions = self._load(
+            self.questions_path,
+            is_valid_question_record,
+            unique_field="question_id",
+        )
+        self.results = self._load(
+            self.results_path,
+            lambda record: is_valid_result_record(record, self.questions),
+        )
 
     def _ensure_files(self):
         """Create the data folder and empty data files if they do not exist."""
@@ -74,7 +129,7 @@ class DataStore:
         except OSError as e:
             raise StorageError(f"Could not create data files in {self.data_dir} ({e}).")
 
-    def _load(self, path, required_fields):
+    def _load(self, path, validator, unique_field=None):
         name = os.path.basename(path)
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -85,11 +140,23 @@ class DataStore:
             self._set_aside_damaged_file(path, e)
             return []
 
-        valid = [r for r in data if is_valid_record(r, required_fields)]
-        skipped = len(data) - len(valid)
+        valid = []
+        seen_values = set()
+        skipped = 0
+        for record in data:
+            if not validator(record):
+                skipped += 1
+                continue
+            if unique_field:
+                key = record[unique_field].strip().casefold()
+                if key in seen_values:
+                    skipped += 1
+                    continue
+                seen_values.add(key)
+            valid.append(record)
         if skipped:
             self.warnings.append(
-                f"{skipped} incomplete record(s) in {name} were ignored. "
+                f"{skipped} invalid or incomplete record(s) in {name} were ignored. "
                 "They will be removed the next time this file is saved.")
         return valid
 

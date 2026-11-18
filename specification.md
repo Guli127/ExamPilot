@@ -6,6 +6,7 @@
 | 1.1 | 2026-10-28 | Latest-attempt scoring, class weak-student count, revised question ranking, IGCSE 4CP0 demo question bank |
 | 1.2 | 2026-10-29 | Clarified storage error handling and added input and storage evaluation cases |
 | 1.3 | 2026-11-12 | CSV import of results, optional result dates, whole-number scores, edit and delete questions |
+| 1.4 | 2026-11-18 | Strict validation when loading persisted question and result records |
 
 ## 1. Introduction
 
@@ -342,6 +343,8 @@ The system shall:
 * Display a clear message when no suitable practice questions are available.
 * Handle missing data files by creating them when necessary.
 * Ignore incomplete or invalid records loaded from a data file and warn the user.
+* When loading questions, require non-empty required text fields, a positive whole-number maximum mark, a valid difficulty, and case-insensitively unique Question IDs.
+* When loading results, require non-empty identifiers and topic, a whole-number score within the stored maximum marks, a valid date not later than today, an existing Question ID, and topic and maximum marks that match the question bank.
 * Preserve an unreadable data file as a backup, start with no records from that file, and warn the user.
 * If saving a newly added record fails, display an error and remove the unsaved record from the in-memory data.
 * Keep generated text files inside the application data folder, even when generated filenames contain unsafe characters.
