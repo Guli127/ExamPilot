@@ -48,7 +48,7 @@ Invalid rows are skipped, and ExamPilot lists each skipped row with the reason.
 - `data/questions.json`: 30 questions from Pearson Edexcel International GCSE Computer
   Science (4CP0) Paper 1, June 2023-2025, covering the six specification topics.
   Question texts are short summaries, not the original wording.
-- `data/demo_class_results.csv`: fictional results for a class of 12 students.
+- `data/demo_class_results.csv`: 84 fictional results for 12 students, covering all six topics. The data is shaped to show a generally healthy class with a few individual weak areas during the demo.
 
 To try the demo, run `python main.py`, choose **8**, and enter `data/demo_class_results.csv`.
 Then try options 5, 6 and 7.
@@ -64,7 +64,7 @@ python -m unittest discover tests -v
 
 GitHub Actions runs the tests on Python 3.8 and 3.12 for every push and pull request.
 
-The test suite also has an HTML coverage report. To generate it, install
+The test suite also supports a local HTML coverage report. To generate it, install
 `coverage` and run:
 
 ```
@@ -74,8 +74,10 @@ python -m coverage report -m
 python -m coverage html -d coverage_html
 ```
 
-Open `coverage_html/index.html` to view the detailed report.
-The current suite contains 77 tests and achieves 94% coverage.
+Open `coverage_html/index.html` to view the detailed report. The current suite
+contains 84 tests. The latest recorded local coverage run reports 94% coverage;
+GitHub Actions runs the same coverage command and fails if total coverage is
+below 94%.
 
 ## Project layout
 
@@ -90,10 +92,12 @@ The current suite contains 77 tests and achieves 94% coverage.
 | `exampilot/planning.py` | Revision plans and practice sets (FR-07, FR-08) |
 | `exampilot/storage.py` | JSON files: create, load, save, recover from damaged files (6.3) |
 | `tests/test_exampilot.py` | Automated tests, including every case in the evaluation plan (section 10) |
-| `coverage_html/index.html` | Detailed HTML test coverage report |
+| `coverage_html/` | Locally generated HTML test coverage report; not committed to the repository |
 | `docs/test_plan.md` | Maps the evaluation plan to the tests |
 
 ## How we worked
 
-Each change was made on a branch and merged through a pull request reviewed by another
-team member. Each pull request records how it was tested and how generative AI was used.
+Changes were developed on branches and merged through pull requests. The pull
+request history records testing, generative AI use, and teammate review where
+those details were documented. New pull requests should complete the template,
+attach test evidence, and obtain teammate review before merging.
