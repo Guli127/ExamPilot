@@ -17,5 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Run tests
-        run: python -m unittest discover tests -v
+      - name: Install coverage
+        run: python -m pip install "coverage<8"
+      - name: Run tests with coverage
+        run: python -m coverage run --source=exampilot -m unittest discover tests -v
+      - name: Enforce coverage threshold
+        run: python -m coverage report --fail-under=94

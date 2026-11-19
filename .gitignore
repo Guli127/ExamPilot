@@ -14,3 +14,7 @@ Thumbs.db
 
 # Runtime data created when the app runs
 data/results.json
+
+# Local coverage output
+.coverage
+coverage_html/
